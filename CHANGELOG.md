@@ -9,6 +9,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 - O log de acesso do Uvicorn gravava a URL completa do `POST /webhook`, com o `WEBHOOK_SECRET` em texto puro (`docker logs bot-app`). Um filtro em `main.py` (`mascarar_token_no_log_de_acesso`) troca o valor por `token=***`. Testes em `tests/test_webhook_auth.py`.
 - `docs/deployment.md`: o que garante a volta da pilha após um reboot é o serviço do Docker habilitado no boot (com `restart: always` nos containers), não o `bot-app.service` — um reboot com o Docker desabilitado deixou bot, Evolution, PostgreSQL e Redis parados. Adicionados comandos de atualização, backup (`pg_dump`) e troca do `WEBHOOK_SECRET`.
 - `evolution/.env.example` criado (era citado no guia de deploy, mas não existia).
+- **Bot exposto na internet sem TLS**: com `network_mode: host` e o Uvicorn em `0.0.0.0`, a porta 8000 respondia direto no IP público, em HTTP puro e por fora do Caddy (senha do painel e token do webhook trafegando em claro). `bot-app/docker-compose.yml` agora sobe o Uvicorn em `127.0.0.1`.
 - `.gitignore` passa a ignorar `*.sql`/`*.dump`: dumps do banco têm dados de clientes e o repositório é público.
 
 ### Corrigido (fuso horário da agenda, do bot e dos lembretes)

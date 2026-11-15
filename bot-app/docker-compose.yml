@@ -5,6 +5,9 @@ services:
     container_name: bot-app
     restart: always
     network_mode: host
+    # Com network_mode: host, escutar em 0.0.0.0 publicaria a porta 8000 direto na
+    # internet, em HTTP puro e contornando o Caddy. Só o Caddy (mesmo host) acessa o bot.
+    command: ["uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000"]
     env_file:
       - .env
     environment:

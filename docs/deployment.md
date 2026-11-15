@@ -12,7 +12,7 @@ Internet → Caddy (proxy reverso, TLS automático) → bot-app (Docker, porta 8
 ```
 
 - `evolution/docker-compose.yml` sobe PostgreSQL 16 (`127.0.0.1:5432`), Redis 7 (`127.0.0.1:6379`) e a Evolution API (`127.0.0.1:8080`) — nenhum desses serviços fica exposto publicamente.
-- `bot-app/docker-compose.yml` sobe o container da aplicação em modo `network_mode: host`, escutando na porta 8000.
+- `bot-app/docker-compose.yml` sobe o container da aplicação em modo `network_mode: host`, escutando só em `127.0.0.1:8000` — o acesso público é exclusivamente pelo Caddy (HTTPS).
 - O [Caddyfile](../Caddyfile) encaminha o domínio público para o bot (`localhost:8000`) — é por ele que chegam o webhook da Evolution API (`PUBLIC_BASE_URL/webhook`), o painel e o onboarding. A Evolution API continua só em `127.0.0.1:8080`, acessada pelo bot via localhost.
 - Todos os containers usam `restart: always`: quem garante que tudo volta depois de um reboot é o **serviço do Docker habilitado no boot** (passo 3). [bot-app.service](../bot-app.service) é um template opcional de unit file systemd — não é necessário com essa configuração.
 
