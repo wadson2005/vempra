@@ -14,12 +14,11 @@ Internet → Caddy (proxy reverso, TLS automático) → bot-app (Docker, porta 8
 - `evolution/docker-compose.yml` sobe PostgreSQL 16 (`127.0.0.1:5432`), Redis 7 (`127.0.0.1:6379`) e a Evolution API (`127.0.0.1:8080`) — nenhum desses serviços fica exposto publicamente.
 - `bot-app/docker-compose.yml` sobe o container da aplicação em modo `network_mode: host`, escutando na porta 8000.
 - O [Caddyfile](../Caddyfile) encaminha o domínio público para o bot (`localhost:8000`) — é por ele que chegam o webhook da Evolution API (`PUBLIC_BASE_URL/webhook`), o painel e o onboarding. A Evolution API continua só em `127.0.0.1:8080`, acessada pelo bot via localhost.
-- [bot-app.service](../bot-app.service) é um template de unit file systemd que supervisiona o `docker compose up` do bot, reiniciando automaticamente em caso de falha.
+- Todos os containers usam `restart: always`: quem garante que tudo volta depois de um reboot é o **serviço do Docker habilitado no boot** (passo 3). [bot-app.service](../bot-app.service) é um template opcional de unit file systemd — não é necessário com essa configuração.
 
 ## Pré-requisitos no servidor
 
-- Docker + Docker Compose
-- systemd (para supervisão do serviço)
+- Docker + Docker Compose, com o serviço `docker` habilitado no boot
 - Um domínio apontando para o IP do servidor (para o Caddy emitir certificado TLS automaticamente)
 
 ## Passo a passo
@@ -39,22 +38,21 @@ cd bot-app
 cp .env.example .env
 # preencha DATABASE_URL, REDIS_URL, EVOLUTION_API_KEY, PUBLIC_BASE_URL, WEBHOOK_SECRET, ADMIN_PASSWORD e SESSION_SECRET_KEY
 
-python -m scripts.criar_tabelas   # bootstrap idempotente do schema
-docker compose up --build -d
+docker compose up --build -d   # o schema é criado/atualizado sozinho na inicialização
 ```
 
 O healthcheck do container (`/readyz`) só considera o serviço saudável depois de validar a conexão com PostgreSQL e Redis.
 
 `PUBLIC_BASE_URL` precisa ser o domínio público real (o mesmo do Caddy, passo 4) — é ela que a aplicação usa para dizer à Evolution API para onde mandar o webhook ao criar uma instância, seja pelo cadastro de empresa self-service (`/admin/empresas/cadastrar`) ou pelo painel (`/admin/empresas/nova`, `/admin/empresas/{id}/conectar`). Se o domínio ainda não estiver resolvendo/com TLS válido quando alguém cadastrar a empresa, a instância é criada mas as mensagens não chegam até o domínio ficar no ar.
 
-### 3. Supervisionar com systemd
+### 3. Garantir que tudo volta depois de um reboot
 
 ```bash
-sudo cp bot-app.service /etc/systemd/system/bot-app.service
-# edite User= e WorkingDirectory= no arquivo copiado para refletir o seu servidor
-sudo systemctl daemon-reload
-sudo systemctl enable --now bot-app
+sudo systemctl enable --now docker.socket docker
+systemctl is-enabled docker   # precisa responder "enabled"
 ```
+
+Sem isso, um reboot do servidor (ex.: atualização de kernel) deixa o Docker parado e, com ele, bot, Evolution API, PostgreSQL e Redis — os containers só voltam quando o daemon sobe.
 
 ### 4. Configurar o proxy reverso
 
@@ -71,6 +69,8 @@ Ver a lista completa em [bot-app/.env.example](../bot-app/.env.example) e na se�
 > **Atualizando uma instalação existente:** `PUBLIC_BASE_URL` e `WEBHOOK_SECRET` são variáveis novas — se o processo já estava rodando antes dessa mudança, adicione as duas ao `.env` antes de reiniciar, senão a aplicação não sobe (falha de validação na inicialização, igual às outras variáveis obrigatórias).
 >
 > **`WEBHOOK_SECRET` especificamente:** `POST /webhook` passou a exigir `?token=<WEBHOOK_SECRET>` na URL (proteção contra qualquer um forjar mensagens de qualquer empresa). Esse token só é embutido na URL do webhook no momento em que a instância é **criada** na Evolution API (onboarding ou "Nova empresa" no painel). Empresas cadastradas **antes** dessa mudança têm o webhook configurado na Evolution API com a URL antiga, sem token — depois do deploy, o bot vai parar de responder para elas (toda mensagem cai em 401) até o webhook dessa instância ser reconfigurado manualmente na Evolution API (Manager UI ou API) apontando para `PUBLIC_BASE_URL/webhook?token=<WEBHOOK_SECRET>`.
+
+> **Trocar o `WEBHOOK_SECRET`** (ex.: suspeita de vazamento): altere o valor no `.env` do bot e recrie o container (`docker compose up -d`). Instâncias já criadas continuam com a URL antiga até terem o webhook reconfigurado na Evolution API (mesmo procedimento do parágrafo acima). O token aparece mascarado (`token=***`) no log de acesso do bot.
 
 ## Lembretes de agendamento
 
@@ -90,11 +90,12 @@ cd evolution && docker compose logs evolution-api --tail=80
 # Logs do bot
 cd bot-app && docker compose logs -f
 
-# Reiniciar o bot após alterar código
-sudo systemctl restart bot-app
+# Atualizar o bot para o código mais recente
+git pull --ff-only && cd bot-app && docker compose up -d --build
 
-# Status do serviço
-sudo systemctl status bot-app
+# Backup do banco do bot (rode a partir de evolution/, que tem o .env com POSTGRES_USER)
+set -a && . ./.env && set +a
+docker exec stack-postgres pg_dump -U "$POSTGRES_USER" -d botdb | gzip > ~/backups/botdb_$(date +%Y%m%d_%H%M%S).sql.gz
 
 # Pausar ou retomar a empresa de teste (scripts/seed.py)
 cd bot-app && python -m scripts.pausar

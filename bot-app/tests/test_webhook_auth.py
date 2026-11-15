@@ -1,4 +1,5 @@
 import importlib
+import logging
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -49,6 +50,40 @@ def test_webhook_com_token_correto_e_processado(monkeypatch, tmp_path):
 
     assert resposta.status_code == 200
     assert resposta.json() == {"status": "empresa_nao_encontrada"}
+
+
+def _registro_de_acesso(caminho: str) -> logging.LogRecord:
+    # Mesmo formato do uvicorn.access: (client_addr, method, full_path, http_version, status_code)
+    return logging.LogRecord(
+        "uvicorn.access", logging.INFO, __file__, 0,
+        '%s - "%s %s HTTP/%s" %d', ("172.18.0.4:0", "POST", caminho, "1.1", 200), None,
+    )
+
+
+def test_log_de_acesso_nao_expoe_token_do_webhook(monkeypatch, tmp_path):
+    main = carregar_app(monkeypatch, tmp_path)
+    registro = _registro_de_acesso(f"/webhook?token={WEBHOOK_SECRET}&outro=1")
+
+    assert main.mascarar_token_no_log_de_acesso(registro) is True
+    mensagem = registro.getMessage()
+    assert WEBHOOK_SECRET not in mensagem
+    assert "/webhook?token=***&outro=1" in mensagem
+    assert mensagem.endswith(" 200")
+
+
+def test_log_de_acesso_sem_token_fica_intacto(monkeypatch, tmp_path):
+    main = carregar_app(monkeypatch, tmp_path)
+    registro = _registro_de_acesso("/admin/login")
+
+    main.mascarar_token_no_log_de_acesso(registro)
+
+    assert registro.getMessage() == '172.18.0.4:0 - "POST /admin/login HTTP/1.1" 200'
+
+
+def test_filtro_esta_registrado_no_logger_de_acesso(monkeypatch, tmp_path):
+    main = carregar_app(monkeypatch, tmp_path)
+
+    assert main.mascarar_token_no_log_de_acesso in logging.getLogger("uvicorn.access").filters
 
 
 # --- extrair_conteudo: formato real da Evolution API (Baileys), confirmado no ------

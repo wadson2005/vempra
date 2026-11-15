@@ -4,6 +4,13 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Unreleased]
 
+### Corrigido (segredo do webhook no log e guia de deploy)
+
+- O log de acesso do Uvicorn gravava a URL completa do `POST /webhook`, com o `WEBHOOK_SECRET` em texto puro (`docker logs bot-app`). Um filtro em `main.py` (`mascarar_token_no_log_de_acesso`) troca o valor por `token=***`. Testes em `tests/test_webhook_auth.py`.
+- `docs/deployment.md`: o que garante a volta da pilha após um reboot é o serviço do Docker habilitado no boot (com `restart: always` nos containers), não o `bot-app.service` — um reboot com o Docker desabilitado deixou bot, Evolution, PostgreSQL e Redis parados. Adicionados comandos de atualização, backup (`pg_dump`) e troca do `WEBHOOK_SECRET`.
+- `evolution/.env.example` criado (era citado no guia de deploy, mas não existia).
+- `.gitignore` passa a ignorar `*.sql`/`*.dump`: dumps do banco têm dados de clientes e o repositório é público.
+
 ### Corrigido (fuso horário da agenda, do bot e dos lembretes)
 
 - **Bug visível ao cliente**: a agenda (`services/agenda.py`) comparava os horários de agendamento — que são horário local da empresa — com o relógio **UTC**, e a checagem de horário de resposta do bot (`conversa._empresa_horario_disponivel`) usava o relógio **do servidor** (UTC dentro do container). Em Brasília, isso escondia os horários das 08:00–10:00 até as 10:00, deixava o cliente agendar em horários que já tinham passado e fazia o bot responder "fora do horário" a partir das 15:00.

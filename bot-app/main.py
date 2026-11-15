@@ -28,6 +28,25 @@ from services.usuarios import PAPEL_OPERADOR, criar_usuario
 
 logger = logging.getLogger(__name__)
 
+TOKEN_NA_URL_REGEX = re.compile(r"(token=)[^&\s]+")
+
+
+def mascarar_token_no_log_de_acesso(record: logging.LogRecord) -> bool:
+    """Troca o valor de `token=` por `***` nas linhas do log de acesso do Uvicorn.
+
+    O WEBHOOK_SECRET vai na query string do POST /webhook (é assim que a Evolution
+    API o envia), e o log de acesso grava a URL completa — sem isso, o segredo de
+    todas as empresas ficaria em texto puro em `docker logs`.
+    """
+    if isinstance(record.args, tuple):
+        record.args = tuple(
+            TOKEN_NA_URL_REGEX.sub(r"\1***", arg) if isinstance(arg, str) else arg for arg in record.args
+        )
+    return True
+
+
+logging.getLogger("uvicorn.access").addFilter(mascarar_token_no_log_de_acesso)
+
 BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
