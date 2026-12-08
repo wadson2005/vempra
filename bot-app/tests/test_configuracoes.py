@@ -1,15 +1,13 @@
-import asyncio
 import importlib
 from datetime import datetime, timedelta
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 from conftest import ADMIN_PASSWORD, preparar_ambiente
 
-ENV_OVERRIDES = {"META_TOKEN": "tok-env", "META_PHONE_NUMBER_ID": "phone-env"}
+ENV_OVERRIDES = {"EMAIL_FROM_ENDERECO": "env@exemplo.com", "EMAIL_FROM_NOME": "Nome do env"}
 
 
 def carregar_app(monkeypatch, tmp_path: Path):
@@ -17,11 +15,9 @@ def carregar_app(monkeypatch, tmp_path: Path):
     main = importlib.import_module("main")
     models = importlib.import_module("core.models")
     configuracoes = importlib.import_module("services.configuracoes")
-    meta_client = importlib.import_module("integrations.meta_client")
     lembretes = importlib.import_module("services.lembretes")
-    ai_service_module = importlib.import_module("ai.service")
     main.ensure_schema()
-    return main, models, configuracoes, meta_client, lembretes, ai_service_module
+    return main, models, configuracoes, lembretes
 
 
 def _seed_empresa(main, models, slug: str, nome: str):
@@ -32,7 +28,6 @@ def _seed_empresa(main, models, slug: str, nome: str):
             slug=slug,
             segmento="clinica",
             telefone_whatsapp=f"5511999{sum(ord(c) for c in slug) % 1000000:06d}",
-            evolution_instance_name=slug,
             horario_abertura="08:00",
             horario_fechamento="18:00",
             intervalo_entre_atendimentos_minutos=15,
@@ -102,9 +97,8 @@ def test_obter_configuracao_cria_linha_espelhando_o_env(monkeypatch, tmp_path):
     finally:
         db.close()
 
-    assert config.meta_token == "tok-env"
-    assert config.meta_phone_number_id == "phone-env"
-    assert config.ai_enabled is False
+    assert config.email_from_endereco == "env@exemplo.com"
+    assert config.email_from_nome == "Nome do env"
 
     db = main.SessionLocal()
     try:
@@ -132,20 +126,20 @@ def test_obter_configuracao_preenche_campos_vazios_com_env_posterior(monkeypatch
 
     db = main.SessionLocal()
     try:
-        configuracoes.atualizar_configuracao(db, resend_api_key=None, meta_phone_number_id="do-painel")
+        configuracoes.atualizar_configuracao(db, resend_api_key=None, email_from_nome="Do painel")
     finally:
         db.close()
 
     # Chave adicionada ao .env depois de a linha de configuração já existir.
     monkeypatch.setattr(configuracoes.settings, "resend_api_key", "re_nova")
-    monkeypatch.setattr(configuracoes.settings, "meta_phone_number_id", "do-env")
+    monkeypatch.setattr(configuracoes.settings, "email_from_nome", "Outro do env")
 
     db = main.SessionLocal()
     try:
         config = configuracoes.obter_configuracao(db)
         assert config.resend_api_key == "re_nova"
-        # Campos que não são chaves nunca são sobrescritos pelo .env.
-        assert config.meta_phone_number_id == "do-painel"
+        # Campos que não são a chave nunca são sobrescritos pelo .env.
+        assert config.email_from_nome == "Do painel"
     finally:
         db.close()
 
@@ -157,15 +151,15 @@ def test_atualizar_configuracao_persiste_mudancas(monkeypatch, tmp_path):
 
     db = main.SessionLocal()
     try:
-        configuracoes.atualizar_configuracao(db, meta_phone_number_id="novo-phone", ai_enabled=True)
+        configuracoes.atualizar_configuracao(db, email_from_nome="Novo nome", lembrete_antecedencia_horas=6)
     finally:
         db.close()
 
     db = main.SessionLocal()
     try:
         config = configuracoes.obter_configuracao(db)
-        assert config.meta_phone_number_id == "novo-phone"
-        assert config.ai_enabled is True
+        assert config.email_from_nome == "Novo nome"
+        assert config.lembrete_antecedencia_horas == 6
     finally:
         db.close()
 
@@ -186,12 +180,12 @@ def test_obter_configuracao_isolada_reflete_atualizacoes(monkeypatch, tmp_path):
 
     db = main.SessionLocal()
     try:
-        configuracoes.atualizar_configuracao(db, meta_token="token-isolado")
+        configuracoes.atualizar_configuracao(db, email_from_endereco="isolado@exemplo.com")
     finally:
         db.close()
 
     snapshot = configuracoes.obter_configuracao_isolada()
-    assert snapshot.meta_token == "token-isolado"
+    assert snapshot.email_from_endereco == "isolado@exemplo.com"
 
 
 def test_obter_configuracao_isolada_cai_para_env_se_banco_falhar(monkeypatch, tmp_path):
@@ -203,72 +197,10 @@ def test_obter_configuracao_isolada_cai_para_env_se_banco_falhar(monkeypatch, tm
     monkeypatch.setattr(configuracoes, "SessionLocal", _levanta_erro)
 
     snapshot = configuracoes.obter_configuracao_isolada()
-    assert snapshot.meta_token == "tok-env"
-    assert snapshot.meta_phone_number_id == "phone-env"
+    assert snapshot.email_from_endereco == "env@exemplo.com"
 
 
-# --- meta_client.py: URL/headers refletem configuração sem restart -----------------
-
-
-class _RespostaFalsa:
-    status_code = 200
-
-    def json(self):
-        return {"messages": [{"id": "wamid.1"}]}
-
-
-def test_meta_client_usa_configuracao_atualizada_sem_restart(monkeypatch, tmp_path):
-    main, models, configuracoes, meta_client, *_ = carregar_app(monkeypatch, tmp_path)
-
-    urls_chamadas = []
-
-    class FakeAsyncClient:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            return False
-
-        async def post(self, url, headers=None, json=None):
-            urls_chamadas.append((url, headers.get("Authorization")))
-            return _RespostaFalsa()
-
-    with patch("integrations.meta_client.httpx.AsyncClient", FakeAsyncClient):
-        asyncio.run(meta_client.enviar_botoes("5511900000001", "oi", [{"id": "menu", "titulo": "Menu"}]))
-
-        db = main.SessionLocal()
-        try:
-            configuracoes.atualizar_configuracao(db, meta_phone_number_id="phone-novo", meta_token="token-novo")
-        finally:
-            db.close()
-
-        asyncio.run(meta_client.enviar_botoes("5511900000001", "oi", [{"id": "menu", "titulo": "Menu"}]))
-
-    assert len(urls_chamadas) == 2
-    assert "phone-env" in urls_chamadas[0][0]
-    assert urls_chamadas[0][1] == "Bearer tok-env"
-    assert "phone-novo" in urls_chamadas[1][0]
-    assert urls_chamadas[1][1] == "Bearer token-novo"
-
-
-def test_meta_client_sem_credenciais_nao_chama_graph_api(monkeypatch, tmp_path):
-    # String vazia (e não delenv) para não herdar valores do bot-app/.env local.
-    preparar_ambiente(monkeypatch, tmp_path, {"META_TOKEN": "", "META_PHONE_NUMBER_ID": ""})
-    main = importlib.import_module("main")
-    meta_client = importlib.import_module("integrations.meta_client")
-    main.ensure_schema()
-
-    class FakeAsyncClient:
-        def __init__(self, *args, **kwargs):
-            raise AssertionError("Graph API não deveria ser chamada sem credenciais")
-
-    with patch("integrations.meta_client.httpx.AsyncClient", FakeAsyncClient):
-        resultado = asyncio.run(meta_client.enviar_botoes("5511900000001", "oi", [{"id": "menu", "titulo": "Menu"}]))
-
-    assert resultado == {"error": {"message": "meta_nao_configurada"}}
-
-
-def test_painel_salva_configuracoes_sem_phone_number_id_da_meta(monkeypatch, tmp_path):
+def test_painel_salva_configuracoes_e_limpa_campo_vazio(monkeypatch, tmp_path):
     main, models, configuracoes, *_ = carregar_app(monkeypatch, tmp_path)
 
     with TestClient(main.app, base_url="https://testserver") as client:
@@ -281,7 +213,7 @@ def test_painel_salva_configuracoes_sem_phone_number_id_da_meta(monkeypatch, tmp
 
         resposta = client.post(
             "/admin/configuracoes",
-            data={"meta_phone_number_id": "", "lembrete_antecedencia_horas": "12"},
+            data={"email_from_nome": "", "lembrete_antecedencia_horas": "12"},
             follow_redirects=False,
         )
 
@@ -289,7 +221,7 @@ def test_painel_salva_configuracoes_sem_phone_number_id_da_meta(monkeypatch, tmp
     db = main.SessionLocal()
     try:
         config = configuracoes.obter_configuracao(db)
-        assert config.meta_phone_number_id is None
+        assert config.email_from_nome is None
         assert config.lembrete_antecedencia_horas == 12
     finally:
         db.close()
@@ -299,7 +231,7 @@ def test_painel_salva_configuracoes_sem_phone_number_id_da_meta(monkeypatch, tmp
 
 
 def test_lembretes_respeitam_antecedencia_configurada(monkeypatch, tmp_path):
-    main, models, configuracoes, meta_client, lembretes, _ = carregar_app(monkeypatch, tmp_path)
+    main, models, configuracoes, lembretes = carregar_app(monkeypatch, tmp_path)
     empresa = _seed_empresa(main, models, "clinica-a", "Clínica A")
     servico = _seed_servico(main, models, empresa, "Corte")
     cliente = _seed_cliente(main, models, empresa, "5511900000001", "Ana")
@@ -319,23 +251,3 @@ def test_lembretes_respeitam_antecedencia_configurada(monkeypatch, tmp_path):
     finally:
         db.close()
 
-
-# --- ai/service.py: habilitar/trocar modelo via configuração -----------------------
-
-
-def test_criar_ai_service_reflete_configuracao_atualizada(monkeypatch, tmp_path):
-    main, models, configuracoes, meta_client, lembretes, ai_service_module = carregar_app(monkeypatch, tmp_path)
-
-    db = main.SessionLocal()
-    try:
-        config_desligada = configuracoes.obter_configuracao(db)
-        servico_desligado = ai_service_module.criar_ai_service(config_desligada)
-        assert servico_desligado._habilitado is False
-
-        configuracoes.atualizar_configuracao(db, ai_enabled=True, ai_api_key="chave-x", ai_model="gpt-4o")
-        config_ligada = configuracoes.obter_configuracao(db)
-        servico_ligado = ai_service_module.criar_ai_service(config_ligada)
-        assert servico_ligado._habilitado is True
-        assert servico_ligado._provider._model == "gpt-4o"
-    finally:
-        db.close()

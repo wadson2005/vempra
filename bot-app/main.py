@@ -1,5 +1,4 @@
 import asyncio
-import hmac
 import logging
 import re
 from contextlib import suppress
@@ -15,15 +14,12 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.templating import Jinja2Templates
 
 from admin import admin_app
-from conversa import processar_mensagem
 from core.config import settings
 from core.database import SessionLocal, get_db
-from core.models import Empresa, UsuarioPainel
+from core.models import UsuarioPainel
 from publico import router as publico_router
 from core.rate_limit import excedeu_limite, ip_do_cliente
-from core.redis_client import MemoriaLocal, redis_cliente
 from core.schema import ensure_schema
-from core.tempo import agora_utc
 from services.configuracoes import obter_configuracao
 from services.lembretes import enviar_lembretes_pendentes
 from services.usuarios import PAPEL_OPERADOR, criar_usuario
@@ -36,9 +32,9 @@ TOKEN_NA_URL_REGEX = re.compile(r"(token=)[^&\s]+")
 def mascarar_token_no_log_de_acesso(record: logging.LogRecord) -> bool:
     """Troca o valor de `token=` por `***` nas linhas do log de acesso do Uvicorn.
 
-    O WEBHOOK_SECRET vai na query string do POST /webhook (é assim que a Evolution
-    API o envia), e o log de acesso grava a URL completa — sem isso, o segredo de
-    todas as empresas ficaria em texto puro em `docker logs`.
+    O token de redefinição de senha vai na query string (`/admin/redefinir-senha?token=`)
+    e o log de acesso grava a URL completa — sem isso, quem lesse o log poderia
+    trocar a senha de outra pessoa.
     """
     if isinstance(record.args, tuple):
         record.args = tuple(
@@ -183,12 +179,10 @@ async def healthz():
 async def readyz(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
-        redis_cliente.ping()
     except Exception as exc:
         raise HTTPException(status_code=503, detail="servico_indisponivel") from exc
 
-    armazenamento = "memoria" if isinstance(redis_cliente, MemoriaLocal) else "redis"
-    return {"status": "ok", "database": "ok", "cache": armazenamento, "whatsapp": settings.whatsapp_habilitado}
+    return {"status": "ok", "database": "ok"}
 
 
 _lembretes_task: asyncio.Task | None = None
@@ -223,115 +217,3 @@ async def shutdown_lembretes():
         _lembretes_task.cancel()
         with suppress(asyncio.CancelledError):
             await _lembretes_task
-
-
-def extrair_conteudo(dados: dict) -> tuple[str | None, str | None]:
-    """Retorna (texto, id_interacao).
-
-    - Se for texto digitado: (texto_digitado, None)
-    - Se for clique em botão/lista: (titulo_clicado, id_clicado)
-
-    Formato real da Evolution API (Baileys) — confirmado direto no código-fonte
-    da versão em produção (v2.3.6, `main.mjs.map`), já que a documentação
-    pública não cobre o payload de resposta de botão/lista:
-    - Botão: `message.buttonsResponseMessage.{selectedButtonId, selectedDisplayText}`
-    - Lista: `message.listResponseMessage.{title, singleSelectReply.selectedRowId}`
-    Isso é diferente do formato do Meta Graph API — nunca confundir os dois.
-    """
-    mensagem = dados.get("message", {})
-
-    if "conversation" in mensagem:
-        return mensagem["conversation"], None
-
-    resposta_botao = mensagem.get("buttonsResponseMessage") or {}
-    button_id = resposta_botao.get("selectedButtonId")
-    if button_id:
-        return resposta_botao.get("selectedDisplayText") or button_id, button_id
-
-    resposta_lista = mensagem.get("listResponseMessage") or {}
-    row_id = (resposta_lista.get("singleSelectReply") or {}).get("selectedRowId")
-    if row_id:
-        return resposta_lista.get("title") or row_id, row_id
-
-    # Formato do Meta Graph API — mantido por clareza/compatibilidade futura, mas
-    # inerte hoje: este /webhook só recebe chamadas da Evolution API (formato
-    # Baileys acima), nunca diretamente do Meta (que exigiria verificação própria
-    # via hub.challenge, não implementada). Não remover a integração da Meta em
-    # si (integrations/meta_client.py) — só o envio de mensagens de conversa foi
-    # desacoplado dela.
-    if "interactive" in mensagem:
-        interativo = mensagem["interactive"]
-        if interativo.get("type") == "button_reply":
-            br = interativo["button_reply"]
-            return br["title"], br["id"]
-        if interativo.get("type") == "list_reply":
-            lr = interativo["list_reply"]
-            return lr["title"], lr["id"]
-
-    return None, None
-
-
-def _atualizar_estado_conexao(db: Session, payload: dict) -> dict:
-    """Persiste o último estado de conexão avisado pela Evolution (`connection.update`).
-
-    Não filtra por `Empresa.ativo` — o estado da conexão importa mesmo durante
-    o onboarding (empresa ainda não ativada) e mesmo com o bot pausado. É só
-    registro do último aviso — nunca é usado pra decidir se uma mensagem é
-    processada (isso continua sendo o filtro `ativo=True` já existente).
-    """
-    nome_instancia = payload.get("instance")
-    estado = (payload.get("data") or {}).get("state")
-    if not nome_instancia or not estado:
-        return {"status": "ignorado"}
-
-    empresa = db.query(Empresa).filter_by(evolution_instance_name=nome_instancia).first()
-    if not empresa:
-        return {"status": "empresa_nao_encontrada"}
-
-    empresa.estado_conexao_whatsapp = estado
-    empresa.estado_conexao_atualizado_em = agora_utc()
-    db.commit()
-    return {"status": "ok"}
-
-
-@app.post("/webhook")
-async def receber_mensagem(request: Request, db: Session = Depends(get_db)):
-    if not settings.whatsapp_habilitado:
-        raise HTTPException(status_code=404, detail="whatsapp_desativado")
-
-    token = request.query_params.get("token") or ""
-    if not hmac.compare_digest(token, settings.webhook_secret):
-        raise HTTPException(status_code=401, detail="token_invalido")
-
-    payload = await request.json()
-    logger.debug("Payload recebido no webhook: %s", payload)
-
-    if payload.get("event") == "connection.update":
-        return _atualizar_estado_conexao(db, payload)
-
-    try:
-        nome_instancia = payload["instance"]
-        dados = payload["data"]
-        de_mim_mesmo = dados["key"]["fromMe"]
-        numero = dados["key"]["remoteJid"]
-    except (KeyError, TypeError):
-        return {"status": "ignorado"}
-
-    if de_mim_mesmo:
-        return {"status": "ignorado_from_me"}
-
-    texto, id_interacao = extrair_conteudo(dados)
-    if texto is None:
-        return {"status": "tipo_de_mensagem_nao_suportado"}
-
-    empresa = db.query(Empresa).filter_by(
-        evolution_instance_name=nome_instancia, ativo=True
-    ).first()
-
-    if not empresa:
-        return {"status": "empresa_nao_encontrada"}
-
-    # id_interacao tem prioridade sobre o texto quando existe (clique é mais preciso que texto)
-    await processar_mensagem(db, empresa, numero, texto, id_interacao)
-
-    return {"status": "ok"}

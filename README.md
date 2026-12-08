@@ -3,8 +3,7 @@
 O Vempra dá a barbearias, salões, clínicas e estúdios uma **página de agendamento** própria
 (`/agendar/<seu-negocio>`) onde o cliente escolhe serviço, profissional, dia e horário e marca sozinho,
 e um **painel** onde o dono e a equipe acompanham a agenda, lançam agendamentos feitos por telefone ou no
-balcão e configuram serviços, horários e equipe. Um atendimento automático pelo WhatsApp (Evolution API)
-continua disponível como canal opcional.
+balcão e configuram serviços, horários e equipe.
 
 - Produção: https://vempra.wadson.studio (demonstração: `/agendar/demonstracao`)
 - Implantação e manutenção: [docs/deployment.md](docs/deployment.md)
@@ -33,7 +32,7 @@ continua disponível como canal opcional.
 - Multiempresa com isolamento por `empresa_id` em todas as consultas; usuários do painel só veem a própria empresa.
 - Conflitos de horário verificados duas vezes, com trava por empresa na gravação (dois clientes clicando no
   mesmo horário: um recebe "esse horário acabou de ficar indisponível").
-- Opcionais: WhatsApp (Evolution API), Redis, e-mail (Resend), camada de IA (OpenAI).
+- Opcional: e-mail (Resend) para confirmações, lembretes e recuperação de senha.
 
 ## Tecnologias
 
@@ -42,7 +41,7 @@ continua disponível como canal opcional.
 | Aplicação | Python 3.12, FastAPI, Uvicorn, SQLAlchemy 2.0 |
 | Interface | Jinja2 renderizado no servidor + Bootstrap 5 (sem build de frontend) |
 | Banco | PostgreSQL 16 (produção), SQLite (testes) |
-| Opcionais | Redis, Evolution API (WhatsApp), Resend (e-mail), OpenAI |
+| E-mail (opcional) | Resend |
 | Produção | nginx + systemd + Let's Encrypt numa VPS Ubuntu 24.04 |
 | Qualidade | pytest, ruff, GitHub Actions |
 
@@ -50,20 +49,17 @@ continua disponível como canal opcional.
 
 ```
 bot-app/
-├── main.py           # app FastAPI: landing, onboarding, health checks, webhook do WhatsApp
+├── main.py           # app FastAPI: landing, onboarding, health checks, loop de lembretes
 ├── publico.py        # página pública de agendamento e link de autoatendimento do cliente
 ├── admin.py          # painel administrativo
-├── conversa.py       # fluxo de conversa do WhatsApp
-├── core/             # configuração, banco, modelos, schema, cache, segurança
+├── core/             # configuração, banco, modelos, schema, segurança, limite de tentativas
 ├── services/         # regras de negócio (agenda, notificações, lembretes, métricas...)
-├── integrations/     # Evolution API, Resend, Meta
-├── ai/               # interpretação de linguagem natural (opcional)
+├── integrations/     # envio de e-mail (Resend)
 ├── scripts/          # criar_tabelas, seed (página de demonstração)
 ├── templates/ static/
 └── tests/
 deploy/               # unit systemd, site nginx, preparação do servidor e publicação
 docs/                 # arquitetura e implantação
-evolution/            # docker-compose da Evolution API (só se for usar WhatsApp)
 ```
 
 ## Executar localmente
@@ -101,10 +97,8 @@ Todas estão comentadas em [bot-app/.env.example](bot-app/.env.example).
 | `PUBLIC_BASE_URL` | sim | Endereço público, usado nos links enviados a clientes |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | sim | Superadmin da plataforma (senha fraca é recusada na inicialização) |
 | `SESSION_SECRET_KEY` | sim | Assina sessões e os links de autoatendimento; trocar invalida ambos |
-| `REDIS_URL` | não | Sem ele, o estado fica na memória do processo (use um único worker) |
-| `EVOLUTION_API_KEY` + `WEBHOOK_SECRET` | não | Os dois juntos ligam o canal WhatsApp |
 | `RESEND_API_KEY`, `EMAIL_FROM_*` | não | E-mails de confirmação, lembrete e recuperação de senha |
-| `AI_ENABLED`, `AI_*` | não | Camada de IA da conversa no WhatsApp |
+| `LEMBRETE_*` | não | Antecedência e frequência dos lembretes (depois editáveis no painel) |
 
 ### Banco e migrations
 
@@ -121,7 +115,7 @@ pytest                # na raiz (config em pyproject.toml)
 ruff check bot-app
 ```
 
-Os testes usam SQLite temporário e simulam Redis, Evolution e e-mail; rodam no GitHub Actions a cada push.
+Os testes usam SQLite temporário e simulam o envio de e-mail; rodam no GitHub Actions a cada push.
 
 ## Implantação e atualização
 
@@ -148,14 +142,13 @@ deploy/publicar.sh root@IP-DO-SERVIDOR
 | `/agendamento/{token}` | Link do cliente: ver, remarcar, cancelar |
 | `/admin/...` | Painel (agenda, serviços, profissionais, horários, clientes, usuários, métricas) |
 | `/healthz`, `/readyz` | Saúde do processo e do banco |
-| `/webhook` | Mensagens do WhatsApp (404 quando o canal está desligado) |
 
 ## Limitações conhecidas
 
 - Profissionais compartilham o horário do estabelecimento e fazem todos os serviços (sem escala individual).
 - Sem cobrança/assinatura integrada.
 - E-mails só saem com `RESEND_API_KEY` configurada; sem isso, confirmações ficam só na tela.
-- O fluxo de conversa do WhatsApp escolhe o profissional automaticamente (sem perguntar ao cliente).
+- O limite de tentativas de login fica na memória do processo: o serviço deve rodar com um único worker.
 
 ## Sobre o desenvolvimento deste projeto
 

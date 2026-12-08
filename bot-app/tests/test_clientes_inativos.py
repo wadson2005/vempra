@@ -24,7 +24,6 @@ def _seed_empresa(main, models, slug: str, nome: str):
             slug=slug,
             segmento="clinica",
             telefone_whatsapp=f"5511999{sum(ord(c) for c in slug) % 1000000:06d}",
-            evolution_instance_name=slug,
             ativo=True,
         )
         db.add(empresa)

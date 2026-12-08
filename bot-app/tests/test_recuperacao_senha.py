@@ -35,7 +35,6 @@ def _seed_empresa(main, models, slug="clinica-sorriso-feliz"):
             slug=slug,
             segmento="clinica",
             telefone_whatsapp="5586999999999",
-            evolution_instance_name=slug,
             ativo=True,
         )
         db.add(empresa)

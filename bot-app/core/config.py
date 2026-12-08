@@ -15,30 +15,12 @@ class Settings(BaseSettings):
     )
 
     database_url: str = Field(validation_alias="DATABASE_URL")
-    # Opcional: sem REDIS_URL, estado de conversa, cache da IA e rate limit ficam em
-    # memória do processo (válido para um único worker uvicorn — ver core/redis_client.py).
-    redis_url: str | None = Field(default=None, validation_alias="REDIS_URL")
-    evolution_url: str = Field(default="http://localhost:8080", validation_alias="EVOLUTION_URL")
-    # Canal WhatsApp (opcional): só fica ativo com EVOLUTION_API_KEY e WEBHOOK_SECRET definidos.
-    evolution_api_key: str | None = Field(default=None, validation_alias="EVOLUTION_API_KEY")
-    evolution_instance: str = Field(default="teste-aprendizado", validation_alias="EVOLUTION_INSTANCE")
-    # Opcionais: o envio de mensagens é feito pela Evolution API; a Meta fica reservada para uso futuro.
-    meta_token: str | None = Field(default=None, validation_alias="META_TOKEN")
-    meta_phone_number_id: str | None = Field(default=None, validation_alias="META_PHONE_NUMBER_ID")
-    meta_business_id: str | None = Field(default=None, validation_alias="META_BUSINESS_ID")
     public_base_url: str = Field(validation_alias="PUBLIC_BASE_URL")
-    webhook_secret: str | None = Field(default=None, validation_alias="WEBHOOK_SECRET")
     admin_username: str = Field(default="admin", validation_alias="ADMIN_USERNAME")
     admin_password: str = Field(validation_alias="ADMIN_PASSWORD")
     session_secret_key: str = Field(validation_alias="SESSION_SECRET_KEY")
     lembrete_antecedencia_horas: int = Field(default=24, validation_alias="LEMBRETE_ANTECEDENCIA_HORAS")
     lembrete_intervalo_minutos: int = Field(default=15, validation_alias="LEMBRETE_INTERVALO_MINUTOS")
-    ai_enabled: bool = Field(default=False, validation_alias="AI_ENABLED")
-    ai_provider: str = Field(default="openai", validation_alias="AI_PROVIDER")
-    ai_api_key: str | None = Field(default=None, validation_alias="AI_API_KEY")
-    ai_model: str = Field(default="gpt-4o-mini", validation_alias="AI_MODEL")
-    ai_timeout_segundos: float = Field(default=6.0, validation_alias="AI_TIMEOUT_SEGUNDOS")
-    ai_cache_ttl_segundos: int = Field(default=600, validation_alias="AI_CACHE_TTL_SEGUNDOS")
     resend_api_key: str | None = Field(default=None, validation_alias="RESEND_API_KEY")
     email_from_endereco: str | None = Field(default=None, validation_alias="EMAIL_FROM_ENDERECO")
     email_from_nome: str | None = Field(default=None, validation_alias="EMAIL_FROM_NOME")
@@ -57,15 +39,6 @@ class Settings(BaseSettings):
             raise ValueError("SESSION_SECRET_KEY deve ser definido com um valor forte de pelo menos 16 caracteres")
         return value
 
-    @field_validator("webhook_secret")
-    @classmethod
-    def validar_webhook_secret(cls, value: str | None) -> str | None:
-        if not value:
-            return None
-        if len(value) < 16:
-            raise ValueError("WEBHOOK_SECRET deve ser definido com um valor forte de pelo menos 16 caracteres")
-        return value
-
     @field_validator("public_base_url")
     @classmethod
     def validar_public_base_url(cls, value: str) -> str:
@@ -74,16 +47,6 @@ class Settings(BaseSettings):
             raise ValueError("PUBLIC_BASE_URL deve ser uma URL completa (ex.: https://seu-dominio.com)")
         return valor
 
-
-    @field_validator("redis_url", "evolution_api_key")
-    @classmethod
-    def vazio_vira_none(cls, value: str | None) -> str | None:
-        return (value or "").strip() or None
-
-    @property
-    def whatsapp_habilitado(self) -> bool:
-        """O canal WhatsApp (Evolution API) é opcional: o Vempra funciona só com a página de agendamento."""
-        return bool(self.evolution_api_key and self.webhook_secret)
 
 
 @lru_cache

@@ -1,4 +1,4 @@
-"""Painel: equipe, agendamento lançado pela equipe, remarcação, status e fluxo sem WhatsApp."""
+"""Painel: equipe, agendamento lançado pela equipe, remarcação, status e fluxo completo."""
 
 import importlib
 from datetime import datetime, timedelta
@@ -7,9 +7,6 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from conftest import preparar_ambiente
-
-SEM_WHATSAPP = {"EVOLUTION_API_KEY": "", "WEBHOOK_SECRET": ""}
-
 
 def carregar(monkeypatch, tmp_path: Path, env=None):
     preparar_ambiente(monkeypatch, tmp_path, env)
@@ -196,10 +193,9 @@ def test_rebaixado_para_operador_perde_acesso_admin_na_hora(monkeypatch, tmp_pat
         assert client.get("/admin/usuarios").status_code == 403
 
 
-def test_fluxo_completo_sem_whatsapp(monkeypatch, tmp_path):
-    """Instalação sem Evolution API: conta → empresa → serviço → abrir agenda → cliente agenda pelo link."""
-    main, models, usuarios, agenda = carregar(monkeypatch, tmp_path, SEM_WHATSAPP)
-    assert main.settings.whatsapp_habilitado is False
+def test_fluxo_completo_do_cadastro_ao_agendamento(monkeypatch, tmp_path):
+    """Conta → empresa → serviço → abrir agenda → cliente agenda pelo link."""
+    main, models, usuarios, agenda = carregar(monkeypatch, tmp_path)
     inicio = _amanha(agenda)
 
     with TestClient(main.app, base_url="https://testserver") as client:
@@ -210,15 +206,14 @@ def test_fluxo_completo_sem_whatsapp(monkeypatch, tmp_path):
             follow_redirects=False,
         )
         assert cadastro.status_code == 303
-        assert cadastro.headers["location"].startswith("/admin/configurar-bot")
+        assert cadastro.headers["location"].startswith("/admin/configurar")
 
-        hub = client.get("/admin/configurar-bot")
+        hub = client.get("/admin/configurar")
         assert "Conectar WhatsApp" not in hub.text
 
         db = main.SessionLocal()
         try:
             empresa = db.query(models.Empresa).filter_by(slug="salao-da-ana").one()
-            assert empresa.evolution_instance_name is None
             assert empresa.telefone_whatsapp == "5586999991234"
             empresa.dias_funcionamento = "0,1,2,3,4,5,6"
             db.commit()
@@ -228,8 +223,7 @@ def test_fluxo_completo_sem_whatsapp(monkeypatch, tmp_path):
 
         client.post("/admin/servicos/novo", data={"nome": "Escova", "duracao_minutos": "45", "preco": "50,00", "ativo": "on"})
         assert client.post(f"/admin/empresas/{empresa_id}/ativar", follow_redirects=False).status_code == 303
-        assert "/agendar/salao-da-ana" in client.get("/admin/configurar-bot").text
-        assert client.get(f"/admin/empresas/{empresa_id}/conectar", follow_redirects=False).status_code == 303
+        assert "/agendar/salao-da-ana" in client.get("/admin/configurar").text
 
         db = main.SessionLocal()
         try:
@@ -251,8 +245,7 @@ def test_fluxo_completo_sem_whatsapp(monkeypatch, tmp_path):
         )
         assert resposta.status_code == 303
         assert visitante.post("/webhook?token=qualquer", json={}).status_code == 404
-        pronto = visitante.get("/readyz").json()
-        assert pronto["whatsapp"] is False
+        assert visitante.get("/readyz").json() == {"status": "ok", "database": "ok"}
 
 
 def test_servico_invalido_nao_e_salvo(monkeypatch, tmp_path):

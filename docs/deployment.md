@@ -1,8 +1,8 @@
 # Implantação e manutenção
 
 O Vempra roda numa VPS Ubuntu 24.04 pequena (1 vCPU, 1 GB de RAM), **compartilhada com outras aplicações**.
-Por isso a implantação usa o que já existe na máquina (nginx, PostgreSQL 16, certbot, systemd), sem Docker,
-sem Redis e sem Evolution API.
+Por isso a implantação usa o que já existe na máquina (nginx, PostgreSQL 16, certbot, systemd),
+sem Docker e sem serviços extras.
 
 ```
 Internet ──HTTPS──> nginx (80/443) ──> 127.0.0.1:8002 uvicorn (systemd: vempra) ──> PostgreSQL 16 (banco vempra)
@@ -15,8 +15,7 @@ Internet ──HTTPS──> nginx (80/443) ──> 127.0.0.1:8002 uvicorn (syste
   site `/etc/nginx/sites-available/vempra`, unit `vempra.service`, `/etc/cron.d/vempra-backup`, usuário de
   sistema `vempra`, papel e banco `vempra` no PostgreSQL e a pasta `/opt/vempra`. **Não edite a configuração
   global do nginx nem a dos outros sites**, e rode `nginx -t` antes de qualquer `reload`.
-- **Memória**: cerca de 400 MB livres. O serviço tem `MemoryMax=300M` e usa cerca de 90 MB. Isso não comporta
-  Evolution API + Redis (ver "Ligar o WhatsApp" abaixo).
+- **Memória**: cerca de 400 MB livres. O serviço tem `MemoryMax=300M` e usa cerca de 90 MB.
 - **Firewall (ufw)**: só SSH, nginx (80/443) e as portas das outras aplicações. A porta 8002 não fica exposta.
 - **Domínio**: `vempra.wadson.studio` (DNS no name.com). O endereço provisório
   `vempra.177-153-203-15.sslip.io` continua no mesmo certificado, para links já enviados.
@@ -137,10 +136,3 @@ em `vempra.env` e reinicie o serviço. A partir daí saem:
 - lembretes;
 - recuperação de senha.
 
-### Ligar o WhatsApp
-
-O canal exige a Evolution API (com seu próprio PostgreSQL e Redis, ver `evolution/docker-compose.yml`), que
-não cabe na memória desta VPS junto das outras aplicações. Caminhos possíveis: uma VPS maior ou separada para
-a Evolution, ou um provedor gerenciado. Com ela no ar, preencha `EVOLUTION_URL`, `EVOLUTION_API_KEY`,
-`WEBHOOK_SECRET` (`openssl rand -hex 32`) e, de preferência, `REDIS_URL`, e reinicie. O painel passa a mostrar
-a etapa "Conectar WhatsApp".

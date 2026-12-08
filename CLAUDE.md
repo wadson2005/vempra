@@ -1,6 +1,8 @@
 # Projeto
 
-Este projeto é um SaaS de atendimento e pré-agendamento via WhatsApp.
+Este projeto (Vempra) é um SaaS de agendamento online para pequenos negócios: página pública de agendamento + painel do estabelecimento.
+
+Fora do escopo (removido em 2026-12-08, por decisão do dono do produto): atendimento por WhatsApp, bot e IA.
 
 Objetivo principal:
 
@@ -20,15 +22,13 @@ Banco:
 
 - PostgreSQL
 
-Cache:
+E-mail (opcional):
 
-- Redis
+- Resend
 
-Integração WhatsApp (recebimento e envio de mensagens):
+Interface:
 
-- Evolution API
-
-Meta Graph API: integrada, mas fora do fluxo de conversa (reservada para uso futuro).
+- Jinja2 + Bootstrap, renderizado no servidor
 
 ---
 
@@ -97,5 +97,5 @@ Sempre entregar funcionalidade completa.
 2. CRUD de Empresas
 3. crud de serviços;
 4. Onboarding
-5. Lembretes automáticos de agendamento (hoje por e-mail; WhatsApp removido temporariamente)
-11. Insights e Conhecimento da Empresa (base de conhecimento por empresa usada pela IA, dashboard com indicadores por período, insights automáticos, clientes inativos)
+5. Lembretes automáticos de agendamento por e-mail
+11. Insights (dashboard com indicadores por período, insights automáticos, clientes inativos)

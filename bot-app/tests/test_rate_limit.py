@@ -37,15 +37,16 @@ def test_chaves_diferentes_nao_se_afetam(monkeypatch, tmp_path):
     assert rate_limit.excedeu_limite("chave-b", limite=5, janela_segundos=60) is False
 
 
-def test_redis_indisponivel_deixa_passar(monkeypatch, tmp_path):
+def test_janela_expirada_recomeca_a_contagem(monkeypatch, tmp_path):
     rate_limit = carregar_modulo(monkeypatch, tmp_path)
 
-    def _levanta_erro(*args, **kwargs):
-        raise ConnectionError("redis indisponível")
+    for _ in range(3):
+        rate_limit.excedeu_limite("chave-teste", limite=2, janela_segundos=60)
+    assert rate_limit.excedeu_limite("chave-teste", limite=2, janela_segundos=60) is True
 
-    monkeypatch.setattr(rate_limit.redis_cliente, "incr", _levanta_erro)
-
-    assert rate_limit.excedeu_limite("chave-teste", limite=1, janela_segundos=60) is False
+    original = rate_limit.time.monotonic
+    monkeypatch.setattr(rate_limit.time, "monotonic", lambda: original() + 61)
+    assert rate_limit.excedeu_limite("chave-teste", limite=2, janela_segundos=60) is False
 
 
 def _carregar_app(monkeypatch, tmp_path: Path):

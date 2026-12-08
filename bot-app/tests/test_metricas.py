@@ -22,7 +22,6 @@ def _seed_empresa(main, models, slug: str, nome: str):
             slug=slug,
             segmento="clinica",
             telefone_whatsapp=f"5511999{sum(ord(c) for c in slug) % 1000000:06d}",
-            evolution_instance_name=slug,
             horario_abertura="08:00",
             horario_fechamento="18:00",
             intervalo_entre_atendimentos_minutos=15,
@@ -80,17 +79,7 @@ def _seed_agendamento(main, models, empresa, cliente, servico, data_hora, status
         db.close()
 
 
-def _seed_conversa(main, models, empresa, telefone: str, criado_em: datetime | None = None):
-    db = main.SessionLocal()
-    try:
-        conversa = models.ConversaIniciada(empresa_id=empresa.id, telefone=telefone, criado_em=criado_em or datetime.utcnow())
-        db.add(conversa)
-        db.commit()
-    finally:
-        db.close()
-
-
-def test_calcular_metricas_conta_conversas_agendamentos_cancelamentos_solicitacoes(monkeypatch, tmp_path):
+def test_calcular_metricas_conta_agendamentos_e_cancelamentos(monkeypatch, tmp_path):
     main, models, metricas = carregar_app(monkeypatch, tmp_path)
     empresa = _seed_empresa(main, models, "clinica-a", "Clínica A")
     servico = _seed_servico(main, models, empresa, "Corte")
@@ -98,10 +87,6 @@ def test_calcular_metricas_conta_conversas_agendamentos_cancelamentos_solicitaco
 
     cliente1 = _seed_cliente(main, models, empresa, "5511900000001", "Ana")
     cliente2 = _seed_cliente(main, models, empresa, "5511900000002", "Bruno")
-
-    _seed_conversa(main, models, empresa, "5511900000001", agora - timedelta(days=1))
-    _seed_conversa(main, models, empresa, "5511900000002", agora - timedelta(days=2))
-    _seed_conversa(main, models, empresa, "5511900000003", agora - timedelta(days=40))  # fora do período
 
     _seed_agendamento(main, models, empresa, cliente1, servico, agora - timedelta(days=1), status="agendado")
     _seed_agendamento(
@@ -111,39 +96,12 @@ def test_calcular_metricas_conta_conversas_agendamentos_cancelamentos_solicitaco
 
     db = main.SessionLocal()
     try:
-        solicitacao = models.SolicitacaoAtendimento(
-            empresa_id=empresa.id, telefone="5511900000001", mensagem="Preciso de ajuda", status="pendente",
-            criado_em=agora - timedelta(hours=1),
-        )
-        db.add(solicitacao)
-        db.commit()
-    finally:
-        db.close()
-
-    db = main.SessionLocal()
-    try:
         resultado = metricas.calcular_metricas(db, empresa.id, agora - timedelta(days=30), agora)
     finally:
         db.close()
 
-    assert resultado.conversas_iniciadas == 2
     assert resultado.agendamentos_realizados == 1
     assert resultado.cancelamentos == 1
-    assert resultado.solicitacoes_atendimento == 1
-    assert resultado.taxa_conversao == 0.5
-
-
-def test_taxa_conversao_zero_sem_conversas(monkeypatch, tmp_path):
-    main, models, metricas = carregar_app(monkeypatch, tmp_path)
-    empresa = _seed_empresa(main, models, "clinica-a", "Clínica A")
-
-    db = main.SessionLocal()
-    try:
-        resultado = metricas.calcular_metricas(db, empresa.id, datetime.utcnow() - timedelta(days=30), datetime.utcnow())
-    finally:
-        db.close()
-
-    assert resultado.taxa_conversao == 0.0
 
 
 def test_servico_horario_e_dia_mais_solicitados(monkeypatch, tmp_path):

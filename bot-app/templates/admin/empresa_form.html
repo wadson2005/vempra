@@ -6,11 +6,8 @@
       <div class="mb-4 d-flex flex-wrap justify-content-between align-items-start gap-3">
         <div>
           <h1 class="section-title mb-1">{{ title }}</h1>
-          <p class="text-secondary mb-0">Dados exibidos na página de agendamento. Horários de atendimento ficam em <a href="/admin/configurar-bot/horarios{% if empresa and empresa.id %}?empresa_id={{ empresa.id }}{% endif %}">Horários</a>.</p>
+          <p class="text-secondary mb-0">Dados exibidos na página de agendamento. Horários de atendimento ficam em <a href="/admin/configurar/horarios{% if empresa and empresa.id %}?empresa_id={{ empresa.id }}{% endif %}">Horários</a>.</p>
         </div>
-        {% if empresa and empresa.id and whatsapp_habilitado %}
-        <a href="/admin/empresas/{{ empresa.id }}/conectar" class="btn btn-outline-primary text-nowrap">Conectar WhatsApp</a>
-        {% endif %}
       </div>
       <form method="post" action="{{ action_url }}" class="row g-3">
         {% include 'admin/_empresa_campos.html' %}

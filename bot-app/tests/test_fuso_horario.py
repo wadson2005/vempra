@@ -30,7 +30,6 @@ def _seed_empresa(main, models, fuso: str | None = None, slug: str = "clinica-a"
             slug=slug,
             segmento="clinica",
             telefone_whatsapp=f"55119999{len(slug):05d}",
-            evolution_instance_name=slug,
             horario_abertura="08:00",
             horario_fechamento="18:00",
             ativo=True,
@@ -126,36 +125,6 @@ def test_parsear_data_hora_texto_impossivel_retorna_none(monkeypatch, tmp_path):
     assert agenda.parsear_data_hora_texto("10/13 10:00") is None
 
 
-# --- conversa: horário de resposta do bot ----------------------------------------
-
-
-def _empresa_horario_resposta(models, fuso: str = "America/Sao_Paulo"):
-    return models.Empresa(
-        fuso_horario=fuso,
-        atendimento_automatico_ativo=True,
-        horario_resposta_inicio="08:00",
-        horario_resposta_fim="18:00",
-        dias_funcionamento="0,1,2,3,4,5",
-    )
-
-
-def test_bot_respeita_horario_de_resposta_no_fuso_da_empresa(monkeypatch, tmp_path):
-    # 20:30 UTC = 17:30 em Brasília (dentro do horário) = 16:30 em Manaus.
-    main, models, _ = carregar_app(monkeypatch, tmp_path, agora_utc=datetime(2026, 10, 13, 20, 30))
-    conversa = importlib.import_module("conversa")
-
-    assert conversa._empresa_horario_disponivel(_empresa_horario_resposta(models)) is True
-    assert conversa._empresa_horario_disponivel(_empresa_horario_resposta(models, "America/Manaus")) is True
-
-
-def test_bot_fora_do_horario_local_mesmo_dentro_do_horario_utc(monkeypatch, tmp_path):
-    # 10:00 UTC estaria "dentro" de 08:00–18:00 num servidor em UTC, mas são 07:00 em Brasília.
-    main, models, _ = carregar_app(monkeypatch, tmp_path)
-    conversa = importlib.import_module("conversa")
-
-    assert conversa._empresa_horario_disponivel(_empresa_horario_resposta(models)) is False
-
-
 # --- lembretes: janela calculada no horário local de cada empresa ------------------
 
 
@@ -218,7 +187,7 @@ def test_lembrete_fora_da_antecedencia_local_nao_e_enviado(monkeypatch, tmp_path
         db.close()
 
 
-# --- painel: escolha do fuso em /admin/configurar-bot/horarios -------------------
+# --- painel: escolha do fuso em /admin/configurar/horarios -------------------
 
 
 def test_painel_salva_fuso_valido_e_ignora_invalido(monkeypatch, tmp_path):
@@ -231,7 +200,7 @@ def test_painel_salva_fuso_valido_e_ignora_invalido(monkeypatch, tmp_path):
         )
         assert login.status_code == 303
 
-        url = f"/admin/configurar-bot/horarios?empresa_id={empresa.id}"
+        url = f"/admin/configurar/horarios?empresa_id={empresa.id}"
         pagina = client.get(url)
         assert pagina.status_code == 200
         assert "America/Manaus" in pagina.text

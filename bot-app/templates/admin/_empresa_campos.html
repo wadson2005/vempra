@@ -1,5 +1,4 @@
 {# Campos de identidade do estabelecimento — usados no cadastro e na edição. #}
-{% set bloqueado = empresa and empresa.evolution_instance_name %}
 <div class="col-12 col-lg-6">
   <label class="form-label" for="campo-nome">Nome do estabelecimento</label>
   <input type="text" name="nome" id="campo-nome" class="form-control" required maxlength="120" value="{{ empresa.nome if empresa else '' }}" />
@@ -21,14 +20,9 @@
   <div id="ajuda-slug" class="form-text">Só letras minúsculas, números e hífens. É o link que você vai mandar para seus clientes{% if empresa and empresa.id %} — se mudar, o link antigo para de funcionar{% endif %}.</div>
 </div>
 <div class="col-12 col-lg-6">
-  <label class="form-label" for="campo-telefone">WhatsApp / telefone do estabelecimento</label>
-  {% if bloqueado %}
-  <input type="text" id="campo-telefone" class="form-control" value="{{ empresa.telefone_whatsapp }}" disabled aria-describedby="ajuda-telefone" />
-  <div id="ajuda-telefone" class="form-text">Número conectado ao bot de WhatsApp; para trocar, exclua a conexão e conecte de novo.</div>
-  {% else %}
-  <input type="tel" name="telefone_whatsapp" id="campo-telefone" class="form-control" required inputmode="tel" placeholder="(86) 99999-0000" value="{{ empresa.telefone_whatsapp if empresa else '' }}" aria-describedby="ajuda-telefone" />
-  <div id="ajuda-telefone" class="form-text">Com DDD. Aparece para os clientes na página de agendamento.</div>
-  {% endif %}
+  <label class="form-label" for="campo-telefone">WhatsApp do estabelecimento <span class="text-secondary">(opcional)</span></label>
+  <input type="tel" name="telefone_whatsapp" id="campo-telefone" class="form-control" inputmode="tel" placeholder="(86) 99999-0000" value="{{ (empresa.telefone_whatsapp or '') if empresa else '' }}" aria-describedby="ajuda-telefone" />
+  <div id="ajuda-telefone" class="form-text">Com DDD. Na página de agendamento vira o botão "Fale no WhatsApp" para tirar dúvidas.</div>
 </div>
 <div class="col-12 col-lg-6">
   <label class="form-label" for="campo-email">E-mail para avisos <span class="text-secondary">(opcional)</span></label>

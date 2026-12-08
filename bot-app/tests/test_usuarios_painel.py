@@ -24,7 +24,6 @@ def _seed_empresa(main, models, slug: str, nome: str):
             slug=slug,
             segmento="clinica",
             telefone_whatsapp=f"5511999{sum(ord(c) for c in slug) % 1000000:06d}",
-            evolution_instance_name=slug,
             horario_abertura="08:00",
             horario_fechamento="18:00",
             intervalo_entre_atendimentos_minutos=15,
@@ -221,7 +220,7 @@ def test_criar_usuario_com_email_duplicado_falha(monkeypatch, tmp_path):
         assert "Já existe um usuário com esse e-mail" in resposta.text
 
 
-def test_operador_nao_ve_botoes_de_edicao_em_servicos_e_conhecimento(monkeypatch, tmp_path):
+def test_operador_nao_ve_botoes_de_edicao_em_servicos(monkeypatch, tmp_path):
     main, models, usuarios, _ = carregar_app(monkeypatch, tmp_path)
     empresa = _seed_empresa(main, models, "clinica-a", "Clínica A")
     _seed_servico(main, models, empresa, "Corte")
@@ -235,9 +234,6 @@ def test_operador_nao_ve_botoes_de_edicao_em_servicos_e_conhecimento(monkeypatch
         assert "Novo serviço" not in resposta.text
         assert "/admin/servicos/1/editar" not in resposta.text
 
-        resposta_conhecimento = client.get("/admin/conhecimento")
-        assert "Nova pergunta" not in resposta_conhecimento.text
-
 
 def test_usuario_operador_navega_em_modo_leitura_pelas_telas_do_dia_a_dia(monkeypatch, tmp_path):
     main, models, usuarios, _ = carregar_app(monkeypatch, tmp_path)
@@ -250,9 +246,9 @@ def test_usuario_operador_navega_em_modo_leitura_pelas_telas_do_dia_a_dia(monkey
         for rota in (
             "/admin/dashboard",
             "/admin/servicos",
-            "/admin/conhecimento",
             "/admin/agendamentos",
-            "/admin/solicitacoes-atendimento",
+            "/admin/clientes",
+            "/admin/profissionais",
             "/admin/insights",
             "/admin/clientes-inativos",
         ):

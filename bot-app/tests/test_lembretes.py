@@ -45,7 +45,6 @@ def _seed_empresa(
             slug=slug,
             segmento="clinica",
             telefone_whatsapp=telefone,
-            evolution_instance_name=instancia,
             horario_abertura="08:00",
             horario_fechamento="18:00",
             intervalo_entre_atendimentos_minutos=15,

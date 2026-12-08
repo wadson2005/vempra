@@ -1,28 +1,33 @@
 from __future__ import annotations
 
-import logging
+import threading
+import time
 
-from .redis_client import redis_cliente
-
-logger = logging.getLogger(__name__)
+# Contadores em memória do processo. Suficiente para o deploy com um único worker
+# uvicorn (deploy/vempra.service); com vários workers, cada um conta à parte.
+_contadores: dict[str, tuple[int, float]] = {}
+_trava = threading.Lock()
 
 
 def excedeu_limite(chave: str, limite: int, janela_segundos: int) -> bool:
-    """True se a chave já bateu o limite de tentativas dentro da janela.
+    """True se a chave já bateu o limite de tentativas dentro da janela."""
+    agora = time.monotonic()
+    with _trava:
+        contagem, expira_em = _contadores.get(chave, (0, 0.0))
+        if expira_em <= agora:
+            contagem, expira_em = 0, agora + janela_segundos
+            if len(_contadores) > 10_000:
+                for antiga in [k for k, (_, exp) in _contadores.items() if exp <= agora]:
+                    del _contadores[antiga]
+        contagem += 1
+        _contadores[chave] = (contagem, expira_em)
+    return contagem > limite
 
-    Contador simples em Redis (INCR + EXPIRE na primeira ocorrência). Nunca
-    levanta exceção — se o Redis estiver indisponível, deixa passar: rate
-    limit é defesa em profundidade, não deve derrubar login/cadastro por causa
-    disso (mesmo princípio de `services.configuracoes.obter_configuracao_isolada`).
-    """
-    try:
-        contagem = redis_cliente.incr(chave)
-        if contagem == 1:
-            redis_cliente.expire(chave, janela_segundos)
-        return contagem > limite
-    except Exception:
-        logger.warning("Rate limit indisponível (Redis) para a chave %s — deixando passar.", chave)
-        return False
+
+def limpar_contadores() -> None:
+    """Zera todos os contadores (usado nos testes)."""
+    with _trava:
+        _contadores.clear()
 
 
 def ip_do_cliente(request) -> str:
