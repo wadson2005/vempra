@@ -9,7 +9,7 @@ balcão e configuram serviços, horários e equipe.
 - Implantação e manutenção: [docs/deployment.md](docs/deployment.md)
 - Arquitetura e decisões: [docs/architecture.md](docs/architecture.md)
 
-[![CI](https://github.com/wadson2005/whatsapp-saas/actions/workflows/ci.yml/badge.svg)](https://github.com/wadson2005/whatsapp-saas/actions/workflows/ci.yml)
+[![CI](https://github.com/wadson2005/vempra/actions/workflows/ci.yml/badge.svg)](https://github.com/wadson2005/vempra/actions/workflows/ci.yml)
 
 ## O que o sistema faz
 
