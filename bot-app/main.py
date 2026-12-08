@@ -69,6 +69,8 @@ async def cabecalhos_de_seguranca(request: Request, call_next):
     # O link de autoatendimento (/agendamento/<token>) não pode vazar por Referer.
     politica = "no-referrer" if request.url.path.startswith("/agendamento/") else "strict-origin-when-cross-origin"
     resposta.headers.setdefault("Referrer-Policy", politica)
+    if request.url.scheme == "https":
+        resposta.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     return resposta
 
 

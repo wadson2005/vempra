@@ -1,34 +1,63 @@
-from core.config import settings
+"""Cria (ou recria) o estabelecimento de demonstração em /agendar/demonstracao.
+
+Serve para mostrar o produto a quem ainda não tem conta e para conferir a
+página pública depois de uma implantação. Fica separado dos dados reais: slug
+próprio, nenhum usuário de painel e nenhum telefone. Rodar de novo apaga só os
+agendamentos e clientes da demonstração e recria serviços e equipe.
+
+    python -m scripts.seed
+"""
+
 from core.database import SessionLocal
-from core.models import Empresa, Servico
+from core.models import Agendamento, ClienteFinal, Empresa, Profissional, Servico
+from core.schema import ensure_schema
 
-db = SessionLocal()
+SLUG_DEMONSTRACAO = "demonstracao"
 
-empresa_existente = db.query(Empresa).filter_by(slug=settings.seed_empresa_slug).first()
+SERVICOS = [
+    ("Corte de cabelo", 30, 35.0, "Tesoura ou máquina, com acabamento"),
+    ("Barba", 20, 25.0, "Toalha quente e navalha"),
+    ("Corte + barba", 50, 55.0, None),
+]
+PROFISSIONAIS = ["Ana", "Bruno"]
 
-if empresa_existente:
-    print("Empresa de teste já existe, nada a fazer.")
-else:
-    empresa = Empresa(
-        nome=settings.seed_empresa_nome,
-        slug=settings.seed_empresa_slug,
-        segmento=settings.seed_empresa_segmento,
-        telefone_whatsapp=settings.seed_empresa_telefone_whatsapp,
-        evolution_instance_name=settings.seed_empresa_evolution_instance_name,
-    )
-    db.add(empresa)
-    db.commit()
-    db.refresh(empresa)
 
-    servicos = [
-        Servico(empresa_id=empresa.id, nome="Consulta de avaliação", duracao_minutos=30, preco=80.0),
-        Servico(empresa_id=empresa.id, nome="Limpeza dental", duracao_minutos=45, preco=150.0),
-        Servico(empresa_id=empresa.id, nome="Clareamento", duracao_minutos=60, preco=350.0),
-    ]
-    db.add_all(servicos)
-    db.commit()
+def criar_demonstracao() -> Empresa:
+    ensure_schema()
+    db = SessionLocal()
+    try:
+        empresa = db.query(Empresa).filter_by(slug=SLUG_DEMONSTRACAO).first()
+        if empresa is None:
+            empresa = Empresa(slug=SLUG_DEMONSTRACAO)
+            db.add(empresa)
+        empresa.nome = "Barbearia Demonstração"
+        empresa.segmento = "barbearia"
+        empresa.endereco = "Endereço fictício — página de demonstração do Vempra"
+        empresa.descricao = "Esta é uma página de exemplo. Pode testar à vontade: nenhum horário é real."
+        empresa.horario_abertura = "09:00"
+        empresa.horario_fechamento = "19:00"
+        empresa.horario_almoco_inicio = "12:00"
+        empresa.horario_almoco_fim = "13:00"
+        empresa.dias_funcionamento = "0,1,2,3,4,5"
+        empresa.intervalo_entre_atendimentos_minutos = 0
+        empresa.ativo = True
+        db.flush()
 
-    print(f"Empresa '{empresa.nome}' criada com sucesso, ID={empresa.id}")
-    print(f"{len(servicos)} serviços cadastrados.")
+        db.query(Agendamento).filter_by(empresa_id=empresa.id).delete()
+        db.query(ClienteFinal).filter_by(empresa_id=empresa.id).delete()
+        db.query(Servico).filter_by(empresa_id=empresa.id).delete()
+        db.query(Profissional).filter_by(empresa_id=empresa.id).delete()
+        for nome, duracao, preco, descricao in SERVICOS:
+            db.add(Servico(empresa_id=empresa.id, nome=nome, duracao_minutos=duracao, preco=preco, descricao=descricao, ativo=True))
+        for nome in PROFISSIONAIS:
+            db.add(Profissional(empresa_id=empresa.id, nome=nome, ativo=True))
+        db.commit()
+        db.refresh(empresa)
+        return empresa
+    finally:
+        db.close()
 
-db.close()
+
+if __name__ == "__main__":
+    empresa = criar_demonstracao()
+    print(f"Demonstração pronta em /agendar/{empresa.slug} (empresa {empresa.id}).")

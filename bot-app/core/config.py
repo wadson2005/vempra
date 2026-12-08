@@ -26,17 +26,6 @@ class Settings(BaseSettings):
     meta_token: str | None = Field(default=None, validation_alias="META_TOKEN")
     meta_phone_number_id: str | None = Field(default=None, validation_alias="META_PHONE_NUMBER_ID")
     meta_business_id: str | None = Field(default=None, validation_alias="META_BUSINESS_ID")
-    seed_empresa_slug: str = Field(default="sorriso-feliz", validation_alias="SEED_EMPRESA_SLUG")
-    seed_empresa_nome: str = Field(default="Clínica Sorriso Feliz", validation_alias="SEED_EMPRESA_NOME")
-    seed_empresa_segmento: str = Field(default="clinica", validation_alias="SEED_EMPRESA_SEGMENTO")
-    seed_empresa_telefone_whatsapp: str = Field(
-        default="5586999999999",
-        validation_alias="SEED_EMPRESA_TELEFONE_WHATSAPP",
-    )
-    seed_empresa_evolution_instance_name: str = Field(
-        default="teste-aprendizado",
-        validation_alias="SEED_EMPRESA_EVOLUTION_INSTANCE",
-    )
     public_base_url: str = Field(validation_alias="PUBLIC_BASE_URL")
     webhook_secret: str | None = Field(default=None, validation_alias="WEBHOOK_SECRET")
     admin_username: str = Field(default="admin", validation_alias="ADMIN_USERNAME")

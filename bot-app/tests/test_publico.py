@@ -236,3 +236,11 @@ def test_com_profissionais_dois_clientes_no_mesmo_horario(monkeypatch, tmp_path)
         assert len(profissionais) == 2 and None not in profissionais
     finally:
         db.close()
+
+
+def test_cabecalhos_de_seguranca_em_https(monkeypatch, tmp_path):
+    main, *_ = carregar_app(monkeypatch, tmp_path)
+    with TestClient(main.app, base_url="https://testserver") as client:
+        resposta = client.get("/")
+    assert resposta.headers["strict-transport-security"] == "max-age=31536000"
+    assert resposta.headers["x-frame-options"] == "DENY"

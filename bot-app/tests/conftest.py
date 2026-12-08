@@ -28,6 +28,7 @@ APP_MODULES = [
     "main",
     "admin",
     "publico",
+    "scripts.seed",
     "conversa",
     "core",
     "core.config",
