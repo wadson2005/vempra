@@ -6,7 +6,7 @@ e um **painel** onde o dono e a equipe acompanham a agenda, lançam agendamentos
 balcão e configuram serviços, horários e equipe. Um atendimento automático pelo WhatsApp (Evolution API)
 continua disponível como canal opcional.
 
-- Produção: https://vempra.177-153-203-15.sslip.io (demonstração: `/agendar/demonstracao`)
+- Produção: https://vempra.wadson.studio (demonstração: `/agendar/demonstracao`)
 - Implantação e manutenção: [docs/deployment.md](docs/deployment.md)
 - Arquitetura e decisões: [docs/architecture.md](docs/architecture.md)
 
