@@ -72,9 +72,32 @@ def ensure_schema():
         _add_column_if_missing(conn, "empresas", "estado_conexao_whatsapp VARCHAR")
         _add_column_if_missing(conn, "empresas", "estado_conexao_atualizado_em TIMESTAMP")
         _add_column_if_missing(conn, "empresas", f"fuso_horario VARCHAR DEFAULT '{FUSO_PADRAO}'")
+        _add_column_if_missing(conn, "agendamentos", "profissional_id INTEGER REFERENCES profissionais(id)")
+        _add_column_if_missing(conn, "agendamentos", "origem VARCHAR DEFAULT 'whatsapp'")
+        _add_column_if_missing(conn, "agendamentos", "observacao VARCHAR")
+        _add_column_if_missing(conn, "agendamentos", "criado_em TIMESTAMP")
+        _criar_indices(conn)
         _backfill_ativado_em(conn)
         _permitir_usuario_sem_empresa(conn)
         _adicionar_unique_telefone_whatsapp(conn)
+
+
+INDICES = (
+    "CREATE INDEX IF NOT EXISTS ix_agendamentos_empresa_data_hora ON agendamentos (empresa_id, data_hora)",
+    "CREATE INDEX IF NOT EXISTS ix_clientes_finais_empresa_telefone ON clientes_finais (empresa_id, telefone)",
+    "CREATE INDEX IF NOT EXISTS ix_servicos_empresa_id ON servicos (empresa_id)",
+    "CREATE INDEX IF NOT EXISTS ix_profissionais_empresa_id ON profissionais (empresa_id)",
+)
+
+
+def _criar_indices(conn):
+    """Índices das consultas frequentes (agenda por empresa/dia, cliente por telefone).
+
+    `create_all` só cria índices junto com tabelas novas; bancos já existentes
+    recebem os índices aqui. `IF NOT EXISTS` funciona em PostgreSQL e SQLite.
+    """
+    for ddl in INDICES:
+        conn.execute(text(ddl))
 
 
 def _backfill_ativado_em(conn):

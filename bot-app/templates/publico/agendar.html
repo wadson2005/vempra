@@ -1,0 +1,131 @@
+{% extends 'publico/base.html' %}
+{% set base = '/agendar/' ~ empresa.slug %}
+{% set prof = profissional_param %}
+{% block content %}
+
+{% if empresa.descricao and etapa == 'servico' %}
+<p class="vp-muted">{{ empresa.descricao }}</p>
+{% endif %}
+
+{# Resumo do que já foi escolhido, com atalho para trocar #}
+{% if servico %}
+<div class="vp-card p-3 mb-3">
+  <dl class="vp-summary row mb-0 small">
+    <dt class="col-4">Serviço</dt>
+    <dd class="col-8 mb-1">{{ servico.nome }} <a href="{{ base }}" class="ms-1">trocar</a></dd>
+    {% if profissionais and prof != '' %}
+    <dt class="col-4">Profissional</dt>
+    <dd class="col-8 mb-1">{{ profissional.nome if profissional else 'Sem preferência' }} <a href="{{ base }}?{{ qs(servico=servico.id) }}" class="ms-1">trocar</a></dd>
+    {% endif %}
+    {% if inicio %}
+    <dt class="col-4">Horário</dt>
+    <dd class="col-8 mb-0">{{ data_por_extenso(inicio.date()) }}, {{ inicio.strftime('%H:%M') }} <a href="{{ base }}?{{ qs(servico=servico.id, profissional=prof, data=inicio.date().isoformat()) }}" class="ms-1">trocar</a></dd>
+    {% endif %}
+  </dl>
+</div>
+{% endif %}
+
+{% if aviso %}
+<div class="alert alert-warning" role="alert">{{ aviso }}</div>
+{% endif %}
+
+{% if etapa == 'servico' %}
+<h1 class="h4 fw-bold mb-3">Escolha o serviço</h1>
+{% if not servicos %}
+<p class="vp-muted">Nenhum serviço disponível para agendamento online no momento.</p>
+{% endif %}
+<ul class="list-unstyled d-grid gap-2">
+  {% for s in servicos %}
+  <li>
+    <a class="vp-option" href="{{ base }}?{{ qs(servico=s.id) }}">
+      <div class="d-flex justify-content-between gap-3">
+        <span class="fw-semibold">{{ s.nome }}</span>
+        {% if s.preco is not none %}<span class="text-nowrap">{{ preco_formatado(s.preco) }}</span>{% endif %}
+      </div>
+      <div class="small vp-muted">{{ s.duracao_minutos }} min{% if s.descricao %} · {{ s.descricao }}{% endif %}</div>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+
+{% elif etapa == 'profissional' %}
+<h1 class="h4 fw-bold mb-3">Com quem você quer ser atendido?</h1>
+<ul class="list-unstyled d-grid gap-2">
+  <li><a class="vp-option fw-semibold" href="{{ base }}?{{ qs(servico=servico.id, profissional=0) }}">Sem preferência <span class="d-block small fw-normal vp-muted">Mostra todos os horários livres</span></a></li>
+  {% for p in profissionais %}
+  <li><a class="vp-option fw-semibold" href="{{ base }}?{{ qs(servico=servico.id, profissional=p.id) }}">{{ p.nome }}</a></li>
+  {% endfor %}
+</ul>
+
+{% elif etapa == 'dia' %}
+<h1 class="h4 fw-bold mb-3">Escolha o dia</h1>
+<nav aria-label="Dias disponíveis" class="vp-days mb-4">
+  {% for d in dias %}
+  {% if d.aberto %}
+  <a class="vp-option vp-day" href="{{ base }}?{{ qs(servico=servico.id, profissional=prof, data=d.data.isoformat()) }}#horarios"
+     {% if dia == d.data %}aria-current="true"{% endif %} aria-label="{{ data_por_extenso(d.data) }}">
+    <span class="vp-day-week d-block">{{ d.semana }}</span><span class="fw-semibold">{{ d.rotulo }}</span>
+  </a>
+  {% else %}
+  <span class="vp-option vp-day disabled" aria-hidden="true"><span class="vp-day-week d-block">{{ d.semana }}</span>{{ d.rotulo }}</span>
+  {% endif %}
+  {% endfor %}
+</nav>
+
+{% if dia %}
+<section id="horarios" aria-labelledby="titulo-horarios">
+  <h2 id="titulo-horarios" class="h5 fw-bold mb-3">Horários em {{ data_por_extenso(dia) }}</h2>
+  {% if horarios %}
+  <div class="vp-slots">
+    {% for h in horarios %}
+    <a class="vp-option vp-slot" href="{{ base }}?{{ qs(servico=servico.id, profissional=prof, data=dia.isoformat(), horario=h.inicio_em.strftime('%H:%M')) }}#dados">{{ h.inicio_em.strftime('%H:%M') }}</a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="vp-muted">Não há horários livres neste dia. Escolha outro dia.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% elif etapa == 'dados' %}
+<h1 id="dados" class="h4 fw-bold mb-3">Seus dados</h1>
+{% if erros.geral %}<div class="alert alert-danger" role="alert">{{ erros.geral }}</div>{% endif %}
+<form method="post" action="{{ base }}" class="vp-card p-3 p-md-4" novalidate>
+  <input type="hidden" name="servico" value="{{ servico.id }}" />
+  <input type="hidden" name="profissional" value="{{ prof }}" />
+  <input type="hidden" name="data" value="{{ inicio.date().isoformat() }}" />
+  <input type="hidden" name="horario" value="{{ inicio.strftime('%H:%M') }}" />
+  <div class="d-none" aria-hidden="true">
+    <label for="campo-website">Não preencha</label>
+    <input type="text" name="website" id="campo-website" tabindex="-1" autocomplete="off" />
+  </div>
+
+  <div class="mb-3">
+    <label for="campo-nome" class="form-label">Nome</label>
+    <input type="text" name="nome" id="campo-nome" class="form-control {% if erros.nome %}is-invalid{% endif %}" required autocomplete="name" value="{{ dados.nome or '' }}" {% if erros.nome %}aria-describedby="erro-nome"{% endif %} />
+    {% if erros.nome %}<div id="erro-nome" class="invalid-feedback">{{ erros.nome }}</div>{% endif %}
+  </div>
+  <div class="mb-3">
+    <label for="campo-telefone" class="form-label">WhatsApp / telefone</label>
+    <input type="tel" name="telefone" id="campo-telefone" class="form-control {% if erros.telefone %}is-invalid{% endif %}" required autocomplete="tel" inputmode="tel" placeholder="(86) 99999-0000" value="{{ dados.telefone or '' }}" aria-describedby="{% if erros.telefone %}erro-telefone{% else %}ajuda-telefone{% endif %}" />
+    {% if erros.telefone %}<div id="erro-telefone" class="invalid-feedback">{{ erros.telefone }}</div>
+    {% else %}<div id="ajuda-telefone" class="form-text">O estabelecimento usa este número para falar com você.</div>{% endif %}
+  </div>
+  <div class="mb-3">
+    <label for="campo-email" class="form-label">E-mail <span class="vp-muted">(opcional)</span></label>
+    <input type="email" name="email" id="campo-email" class="form-control {% if erros.email %}is-invalid{% endif %}" autocomplete="email" value="{{ dados.email or '' }}" aria-describedby="{% if erros.email %}erro-email{% else %}ajuda-email{% endif %}" />
+    {% if erros.email %}<div id="erro-email" class="invalid-feedback">{{ erros.email }}</div>
+    {% else %}<div id="ajuda-email" class="form-text">Para receber a confirmação e o lembrete.</div>{% endif %}
+  </div>
+  <div class="mb-4">
+    <label for="campo-observacao" class="form-label">Observação <span class="vp-muted">(opcional)</span></label>
+    <textarea name="observacao" id="campo-observacao" class="form-control" rows="2" maxlength="500">{{ dados.observacao or '' }}</textarea>
+  </div>
+  <button type="submit" class="btn btn-brand btn-lg w-100">Confirmar agendamento</button>
+</form>
+{% endif %}
+
+{% if empresa.telefone_whatsapp %}
+<p class="small vp-muted mt-4 mb-0">Dúvidas? <a href="https://wa.me/{{ empresa.telefone_whatsapp }}" rel="noopener noreferrer">Fale com {{ empresa.nome }} no WhatsApp</a>.</p>
+{% endif %}
+{% endblock %}

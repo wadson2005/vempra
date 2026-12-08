@@ -20,3 +20,20 @@ def gerar_slug(texto: str) -> str:
     normalizado = normalizar_texto(texto)
     com_hifens = re.sub(r"[^a-z0-9]+", "-", normalizado)
     return com_hifens.strip("-")
+
+
+def normalizar_telefone(telefone: str | None) -> str:
+    """Só dígitos, no formato do WhatsApp (DDI + DDD + número).
+
+    Números brasileiros digitados sem o DDI ("(86) 99999-0000") ganham o 55, para o
+    mesmo cliente não virar dois cadastros: um vindo do WhatsApp e outro da página.
+    """
+    digitos = re.sub(r"\D", "", telefone or "").lstrip("0")
+    if len(digitos) in (10, 11):
+        digitos = "55" + digitos
+    return digitos
+
+
+def telefone_valido(telefone: str) -> bool:
+    """Depois de `normalizar_telefone`: DDI + número com 10 a 15 dígitos no total."""
+    return 12 <= len(telefone) <= 15
