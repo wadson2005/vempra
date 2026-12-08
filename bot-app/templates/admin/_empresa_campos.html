@@ -1,0 +1,58 @@
+{# Campos de identidade do estabelecimento — usados no cadastro e na edição. #}
+{% set bloqueado = empresa and empresa.evolution_instance_name %}
+<div class="col-12 col-lg-6">
+  <label class="form-label" for="campo-nome">Nome do estabelecimento</label>
+  <input type="text" name="nome" id="campo-nome" class="form-control" required maxlength="120" value="{{ empresa.nome if empresa else '' }}" />
+</div>
+<div class="col-12 col-lg-6">
+  <label class="form-label" for="campo-segmento">Tipo de negócio</label>
+  <input type="text" name="segmento" id="campo-segmento" class="form-control" required maxlength="60" list="segmentos" placeholder="barbearia, salão, clínica..." value="{{ empresa.segmento if empresa else '' }}" />
+  <datalist id="segmentos">
+    <option value="barbearia"></option><option value="salão de beleza"></option><option value="clínica"></option>
+    <option value="estética"></option><option value="consultório"></option><option value="estúdio"></option>
+  </datalist>
+</div>
+<div class="col-12">
+  <label class="form-label" for="campo-slug">Endereço da sua página de agendamento</label>
+  <div class="input-group">
+    <span class="input-group-text text-truncate" style="max-width: 60%">{{ public_base_url }}/agendar/</span>
+    <input type="text" name="slug" id="campo-slug" class="form-control" required maxlength="60" pattern="[a-z0-9]+(-[a-z0-9]+)*" value="{{ empresa.slug if empresa else '' }}" aria-describedby="ajuda-slug" />
+  </div>
+  <div id="ajuda-slug" class="form-text">Só letras minúsculas, números e hífens. É o link que você vai mandar para seus clientes{% if empresa and empresa.id %} — se mudar, o link antigo para de funcionar{% endif %}.</div>
+</div>
+<div class="col-12 col-lg-6">
+  <label class="form-label" for="campo-telefone">WhatsApp / telefone do estabelecimento</label>
+  {% if bloqueado %}
+  <input type="text" id="campo-telefone" class="form-control" value="{{ empresa.telefone_whatsapp }}" disabled aria-describedby="ajuda-telefone" />
+  <div id="ajuda-telefone" class="form-text">Número conectado ao bot de WhatsApp; para trocar, exclua a conexão e conecte de novo.</div>
+  {% else %}
+  <input type="tel" name="telefone_whatsapp" id="campo-telefone" class="form-control" required inputmode="tel" placeholder="(86) 99999-0000" value="{{ empresa.telefone_whatsapp if empresa else '' }}" aria-describedby="ajuda-telefone" />
+  <div id="ajuda-telefone" class="form-text">Com DDD. Aparece para os clientes na página de agendamento.</div>
+  {% endif %}
+</div>
+<div class="col-12 col-lg-6">
+  <label class="form-label" for="campo-email">E-mail para avisos <span class="text-secondary">(opcional)</span></label>
+  <input type="email" name="email" id="campo-email" class="form-control" maxlength="200" value="{{ (empresa.email or '') if empresa else '' }}" aria-describedby="ajuda-email" />
+  <div id="ajuda-email" class="form-text">Recebe um aviso a cada agendamento feito, remarcado ou cancelado pelo cliente.</div>
+</div>
+<div class="col-12">
+  <label class="form-label" for="campo-endereco">Endereço <span class="text-secondary">(opcional)</span></label>
+  <input type="text" name="endereco" id="campo-endereco" class="form-control" maxlength="200" placeholder="Rua, número, bairro, cidade" value="{{ (empresa.endereco or '') if empresa else '' }}" />
+</div>
+<div class="col-12">
+  <label class="form-label" for="campo-descricao">Apresentação <span class="text-secondary">(opcional)</span></label>
+  <textarea name="descricao" id="campo-descricao" class="form-control" rows="2" maxlength="400" placeholder="Uma frase sobre o seu negócio, exibida no topo da página de agendamento">{{ (empresa.descricao or '') if empresa else '' }}</textarea>
+</div>
+<script>
+  (function () {
+    var nome = document.getElementById('campo-nome');
+    var slug = document.getElementById('campo-slug');
+    if (!nome || !slug) return;
+    function slugify(texto) {
+      return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    }
+    var manual = slug.value.trim().length > 0;
+    slug.addEventListener('input', function () { manual = true; });
+    nome.addEventListener('input', function () { if (!manual) slug.value = slugify(nome.value); });
+  })();
+</script>

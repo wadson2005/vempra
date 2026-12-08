@@ -1,0 +1,64 @@
+{% extends 'admin/base.html' %}
+{% block content %}
+{% set pode_editar = is_superadmin or usuario_papel == 'admin' %}
+<div class="row justify-content-center">
+  <div class="col-12 col-xl-8">
+    <div class="mb-4">
+      <h1 class="section-title mb-1">Profissionais</h1>
+      <p class="text-secondary mb-0">Cada profissional atende um cliente por vez — com 3 pessoas, o mesmo horário aceita até 3 clientes. Sem ninguém cadastrado, a agenda aceita um atendimento por vez. O cliente pode escolher com quem quer ser atendido.</p>
+    </div>
+
+    {% if is_superadmin %}
+    <form method="get" class="panel-card p-3 mb-3 d-flex gap-2 align-items-end">
+      <div class="flex-grow-1">
+        <label class="form-label" for="filtro-empresa">Empresa</label>
+        <select name="empresa_id" id="filtro-empresa" class="form-select">
+          {% for e in empresas %}<option value="{{ e.id }}" {% if empresa and empresa.id == e.id %}selected{% endif %}>{{ e.nome }}</option>{% endfor %}
+        </select>
+      </div>
+      <button class="btn btn-outline-secondary" type="submit">Ver</button>
+    </form>
+    {% endif %}
+
+    {% if empresa %}
+    {% if pode_editar %}
+    <form method="post" action="/admin/profissionais/novo" class="panel-card p-3 mb-3 d-flex gap-2 align-items-end">
+      <input type="hidden" name="empresa_id" value="{{ empresa.id }}" />
+      <div class="flex-grow-1">
+        <label class="form-label" for="novo-nome">Adicionar profissional</label>
+        <input type="text" name="nome" id="novo-nome" class="form-control" maxlength="80" required placeholder="Nome como o cliente conhece" />
+      </div>
+      <button class="btn btn-brand" type="submit">Adicionar</button>
+    </form>
+    {% endif %}
+
+    <div class="table-card">
+      {% for p in profissionais %}
+      <div class="d-flex flex-column flex-sm-row gap-2 align-items-sm-center border-bottom p-3">
+        {% if pode_editar %}
+        <form method="post" action="/admin/profissionais/{{ p.id }}/editar" class="d-flex gap-2 flex-grow-1">
+          <label class="visually-hidden" for="nome-{{ p.id }}">Nome</label>
+          <input type="text" name="nome" id="nome-{{ p.id }}" class="form-control" value="{{ p.nome }}" maxlength="80" required />
+          <button class="btn btn-outline-secondary" type="submit">Salvar</button>
+        </form>
+        {% else %}
+        <div class="flex-grow-1 fw-semibold">{{ p.nome }}</div>
+        {% endif %}
+        <span class="badge {% if p.ativo %}text-bg-success{% else %}text-bg-secondary{% endif %}">{% if p.ativo %}Atendendo{% else %}Pausado{% endif %}</span>
+        {% if pode_editar %}
+        <form method="post" action="/admin/profissionais/{{ p.id }}/toggle">
+          <button class="btn btn-sm btn-outline-secondary" type="submit">{% if p.ativo %}Pausar{% else %}Reativar{% endif %}</button>
+        </form>
+        <form method="post" action="/admin/profissionais/{{ p.id }}/excluir" onsubmit="return confirm('Remover {{ p.nome|e }} da equipe? Os agendamentos já feitos continuam no histórico.')">
+          <button class="btn btn-sm btn-outline-danger" type="submit">Remover</button>
+        </form>
+        {% endif %}
+      </div>
+      {% else %}
+      <p class="text-secondary text-center p-4 mb-0">Nenhum profissional cadastrado: a agenda funciona como uma pessoa atendendo.</p>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

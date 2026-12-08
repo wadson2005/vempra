@@ -17,11 +17,13 @@ from starlette.templating import Jinja2Templates
 from core.config import settings
 from core.database import get_db
 from core.models import (
+    ORIGENS_AGENDAMENTO,
     Agendamento,
     ClienteFinal,
     ConversaIniciada,
     Empresa,
     EmpresaConhecimento,
+    Profissional,
     Servico,
     SolicitacaoAtendimento,
     UsuarioPainel,
@@ -44,7 +46,18 @@ from services.atendimento_humano import STATUS_EM_ATENDIMENTO, STATUS_FINALIZADO
 from services.conhecimento import atualizar_conhecimento, criar_conhecimento, excluir_conhecimento, listar_conhecimento
 from services.configuracoes import atualizar_configuracao, obter_configuracao
 from services.metricas import calcular_metricas, gerar_insights, listar_clientes_inativos
-from services.texto_utils import gerar_slug
+from services.agenda import (
+    agendar_servico,
+    datas_indisponiveis,
+    dias_funcionamento,
+    dias_indisponiveis,
+    obter_slots_disponiveis,
+    profissionais_ativos,
+    reagendar_agendamento,
+    validar_agendamento,
+)
+from services.notificacoes import link_agenda
+from services.texto_utils import gerar_slug, normalizar_telefone, telefone_valido
 from services.usuarios import (
     PAPEL_ADMIN,
     PAPEL_OPERADOR,
@@ -84,29 +97,38 @@ async def _empresa_nao_vinculada_handler(request: Request, exc: EmpresaNaoVincul
     return RedirectResponse(url="/admin/dashboard", status_code=303)
 
 
-def require_autenticado(request: Request) -> None:
-    """Só exige sessão autenticada — usado nas rotas que uma conta sem empresa ainda pode acessar."""
+def require_autenticado(request: Request, db: Session = Depends(get_db)) -> None:
+    """Exige sessão autenticada e revalida o usuário a cada requisição.
+
+    Um usuário desativado perde o acesso na hora (não só no próximo login), e
+    mudanças de papel ou de empresa valem imediatamente.
+    """
     if not request.session.get("admin_authenticated"):
         raise AdminAuthRequired()
+    if request.session.get("is_superadmin"):
+        return
+    usuario = db.query(UsuarioPainel).filter_by(id=request.session.get("usuario_id")).first()
+    if not usuario or not usuario.ativo:
+        request.session.clear()
+        raise AdminAuthRequired()
+    request.session["usuario_empresa_id"] = usuario.empresa_id
+    request.session["usuario_papel"] = usuario.papel
 
 
-def require_admin(request: Request) -> None:
+def require_admin(request: Request, _: None = Depends(require_autenticado)) -> None:
     """Exige sessão autenticada E vinculada a uma empresa (superadmin sempre passa)."""
-    require_autenticado(request)
     if not request.session.get("is_superadmin") and not request.session.get("usuario_empresa_id"):
         raise EmpresaNaoVinculada()
 
 
-def require_superadmin(request: Request) -> None:
+def require_superadmin(request: Request, _: None = Depends(require_admin)) -> None:
     """Restringe a rotas de operação da plataforma (todas as empresas, config global)."""
-    require_admin(request)
     if not request.session.get("is_superadmin"):
         raise HTTPException(status_code=403, detail="acesso_restrito_ao_superadmin")
 
 
-def require_papel_admin(request: Request) -> None:
+def require_papel_admin(request: Request, _: None = Depends(require_admin)) -> None:
     """Bloqueia o papel 'operador'; superadmin e papel 'admin' passam."""
-    require_admin(request)
     if request.session.get("is_superadmin"):
         return
     if request.session.get("usuario_papel") != PAPEL_ADMIN:
@@ -121,6 +143,8 @@ def page_context(request: Request, **kwargs):
         "usuario_papel": request.session.get("usuario_papel"),
         "message": request.query_params.get("message"),
         "error": request.query_params.get("error"),
+        "public_base_url": settings.public_base_url,
+        "whatsapp_habilitado": settings.whatsapp_habilitado,
     }
     contexto.update(kwargs)
     return contexto
@@ -131,17 +155,27 @@ def parse_bool(value):
 
 
 def parse_optional_float(value):
-    texto = (value or "").strip()
+    texto = (value or "").strip().replace("R$", "").strip()
     if not texto:
         return None
-    return float(texto.replace(",", "."))
+    try:
+        return float(texto.replace(".", "").replace(",", ".") if "," in texto else texto)
+    except ValueError:
+        return None
 
 
 def parse_optional_int(value):
+    """Inteiro do formulário; vazio ou inválido vira None (nunca um erro 500)."""
     texto = (value or "").strip()
-    if not texto:
+    try:
+        return int(texto) if texto else None
+    except ValueError:
         return None
-    return int(texto)
+
+
+def parse_int(value, padrao: int) -> int:
+    valor = parse_optional_int(value)
+    return padrao if valor is None else valor
 
 
 def parse_optional_time(value):
@@ -157,7 +191,7 @@ def parse_optional_str(value):
 
 
 def _normalizar_telefone(telefone: str | None) -> str:
-    return re.sub(r"\D", "", telefone or "")
+    return normalizar_telefone(telefone)
 
 
 def _sessao_empresa_id(request: Request) -> int | None:
@@ -170,10 +204,7 @@ def _query_empresa_id(request: Request):
     escopo = _sessao_empresa_id(request)
     if escopo is not None:
         return escopo
-    valor = request.query_params.get("empresa_id")
-    if valor in {None, ""}:
-        return None
-    return int(valor)
+    return parse_optional_int(request.query_params.get("empresa_id"))
 
 
 def _empresa_id_do_formulario(request: Request, form) -> int:
@@ -181,7 +212,10 @@ def _empresa_id_do_formulario(request: Request, form) -> int:
     escopo = _sessao_empresa_id(request)
     if escopo is not None:
         return escopo
-    return int(form.get("empresa_id"))
+    empresa_id = parse_optional_int(form.get("empresa_id"))
+    if empresa_id is None:
+        raise HTTPException(status_code=400, detail="empresa_obrigatoria")
+    return empresa_id
 
 
 def _empresas_visiveis(db, request: Request):
@@ -241,7 +275,7 @@ def form_namespace(form, **overrides):
         "slug": (form.get("slug") or "").strip(),
         "segmento": (form.get("segmento") or "").strip(),
         "telefone_whatsapp": (form.get("telefone_whatsapp") or "").strip(),
-        "email": (form.get("email") or "").strip(),
+        "email": (form.get("email") or "").strip().lower(),
         "endereco": (form.get("endereco") or "").strip(),
         "descricao": (form.get("descricao") or "").strip(),
         "logo_url": (form.get("logo_url") or "").strip(),
@@ -250,7 +284,7 @@ def form_namespace(form, **overrides):
         "horario_almoco_inicio": (form.get("horario_almoco_inicio") or "").strip(),
         "horario_almoco_fim": (form.get("horario_almoco_fim") or "").strip(),
         "dias_funcionamento": (form.get("dias_funcionamento") or "0,1,2,3,4,5").strip(),
-        "intervalo_entre_atendimentos_minutos": int(form.get("intervalo_entre_atendimentos_minutos") or 15),
+        "intervalo_entre_atendimentos_minutos": parse_int(form.get("intervalo_entre_atendimentos_minutos"), 15),
         "dias_indisponiveis": (form.get("dias_indisponiveis") or "").strip(),
         "datas_indisponiveis": (form.get("datas_indisponiveis") or "").strip(),
         "atendimento_automatico_ativo": parse_bool(form.get("atendimento_automatico_ativo")),
@@ -265,10 +299,10 @@ def form_namespace(form, **overrides):
         "mensagem_atendimento_humano": (form.get("mensagem_atendimento_humano") or "").strip(),
         "mensagem_sem_horarios": (form.get("mensagem_sem_horarios") or "").strip(),
         "mensagem_confirmacao": (form.get("mensagem_confirmacao") or "").strip(),
-        "duracao_minutos": int(form.get("duracao_minutos") or 30),
+        "duracao_minutos": parse_int(form.get("duracao_minutos"), 30),
         "ordem_exibicao": parse_optional_int(form.get("ordem_exibicao")) or 0,
         "preco": parse_optional_float(form.get("preco")),
-        "empresa_id": int(form.get("empresa_id")) if form.get("empresa_id") else None,
+        "empresa_id": parse_optional_int(form.get("empresa_id")),
         "ativo": parse_bool(form.get("ativo")),
     }
     dados.update(overrides)
@@ -332,32 +366,23 @@ def load_usuario(db, request: Request, usuario_id: int):
 
 
 def _aplicar_dados_empresa(empresa: Empresa, dados: SimpleNamespace):
-    """Aplica os campos do formulário de identidade/agenda (`empresa_form.html`/`empresa_cadastrar.html`).
+    """Aplica os campos de identidade do estabelecimento (`_empresa_campos.html`).
 
-    Só toca nos campos que esse formulário realmente expõe. Mensagens
-    personalizadas e os toggles de atendimento automático/humano têm tela
-    própria (`/admin/configurar-bot/atendimento`) — aplicá-los aqui também
-    resetava esses valores (e desligava o atendimento humano!) toda vez que
-    alguém só editava nome/telefone/horário pelo `/admin/empresas/{id}/editar`,
-    já que esse form nunca inclui esses campos.
+    Horários têm tela própria (`/admin/configurar-bot/horarios`) e mensagens do bot
+    também (`/admin/configurar-bot/atendimento`); a agenda é aberta/pausada pelo hub.
+    Aplicar esses campos aqui sobrescreveria o que foi configurado lá.
 
-    `telefone_whatsapp` só é aplicado enquanto a empresa ainda não tem uma
-    instância Evolution — depois de criada e conectada, o número não pode ser
-    trocado por uma edição solta (deixaria `telefone_whatsapp` e a instância
-    real apontando pra números diferentes). Troca de número é um fluxo à parte
-    (reconexão), não uma edição de cadastro — ainda não implementado.
+    `telefone_whatsapp` só é aplicado enquanto a empresa não tem instância Evolution:
+    depois de conectada, o número fica preso à instância.
     """
     empresa.nome = dados.nome
     empresa.slug = dados.slug
     empresa.segmento = dados.segmento
-    if not empresa.evolution_instance_name:
-        empresa.telefone_whatsapp = dados.telefone_whatsapp
-    empresa.horario_abertura = dados.horario_abertura
-    empresa.horario_fechamento = dados.horario_fechamento
-    empresa.intervalo_entre_atendimentos_minutos = dados.intervalo_entre_atendimentos_minutos
-    empresa.dias_indisponiveis = dados.dias_indisponiveis
-    empresa.datas_indisponiveis = dados.datas_indisponiveis
-    empresa.ativo = dados.ativo
+    empresa.email = dados.email or None
+    empresa.endereco = dados.endereco or None
+    empresa.descricao = dados.descricao or None
+    if not empresa.evolution_instance_name and dados.telefone_whatsapp:
+        empresa.telefone_whatsapp = _normalizar_telefone(dados.telefone_whatsapp)
 
 
 def _aplicar_mensagens_padrao(empresa: Empresa, nome_empresa: str) -> None:
@@ -537,7 +562,7 @@ async def esqueci_senha_submit(request: Request, db: Session = Depends(get_db)):
             "Se não foi você, pode ignorar este e-mail."
         )
         try:
-            await enviar_email(email, "Redefinição de senha - WhatsApp SaaS", corpo)
+            await enviar_email(email, "Redefinição de senha - Vempra", corpo)
         except EmailError:
             logger.exception("Falha ao enviar e-mail de redefinição de senha para %s", email)
 
@@ -632,7 +657,11 @@ async def dashboard(request: Request, db: Session = Depends(get_db), _: None = D
     # Empresa ativa não faz round-trip na Evolution API a cada carga do dashboard —
     # usa o último estado avisado pelo webhook connection.update (ver main.py).
     whatsapp_desconectado = bool(
-        empresa and empresa.ativo and empresa.estado_conexao_whatsapp in ("close", "refused")
+        settings.whatsapp_habilitado
+        and empresa
+        and empresa.ativo
+        and empresa.evolution_instance_name
+        and empresa.estado_conexao_whatsapp in ("close", "refused")
     )
 
     total_empresas = None
@@ -692,6 +721,7 @@ async def dashboard(request: Request, db: Session = Depends(get_db), _: None = D
             empresa=empresa,
             status_bot=status_bot,
             whatsapp_desconectado=whatsapp_desconectado,
+            link_agenda=link_agenda(empresa) if empresa else None,
             empresas=empresas,
             selected_empresa_id=empresa.id if empresa else empresa_id,
             total_empresas=total_empresas,
@@ -745,108 +775,91 @@ async def empresa_new_page(request: Request, _: None = Depends(require_superadmi
     )
 
 
-@admin_app.post("/empresas/nova")
-async def empresa_new_submit(request: Request, db: Session = Depends(get_db), _: None = Depends(require_superadmin)):
-    form = await request.form()
-    dados = form_namespace(form)
+async def _cadastrar_empresa(db, request: Request, form, *, template: str, title: str, action_url: str, ativo: bool):
+    """Valida e cria a empresa. Retorna (empresa, None) ou (None, resposta_de_erro).
 
-    erro_validacao = None
+    Com o canal WhatsApp habilitado, cria também a instância na Evolution API (e não
+    grava a empresa se isso falhar). Sem ele, a empresa nasce só com a agenda online.
+    """
+    dados = form_namespace(form)
+    telefone = _normalizar_telefone(dados.telefone_whatsapp)
+
+    def erro(mensagem: str, status_code: int = 400):
+        contexto = page_context(request, title=title, empresa=dados, action_url=action_url, error=mensagem)
+        return None, templates.TemplateResponse(request, template, contexto, status_code=status_code)
+
+    if not dados.nome:
+        return erro("Informe o nome do estabelecimento.")
     if not dados.slug or not SLUG_REGEX.fullmatch(dados.slug):
         sugestao = gerar_slug(dados.nome or dados.slug or "")
         dica = f" Sugestão: {sugestao}" if sugestao else ""
-        erro_validacao = f"Use um slug com apenas letras minúsculas, números e hífens (sem acentos ou espaços).{dica}"
-    elif db.query(Empresa.id).filter(Empresa.slug == dados.slug).first():
-        erro_validacao = "Já existe uma empresa com esse slug."
-    elif not _normalizar_telefone(dados.telefone_whatsapp):
-        erro_validacao = "Informe o telefone WhatsApp para conectar a empresa."
-    elif db.query(Empresa.id).filter(Empresa.telefone_whatsapp == _normalizar_telefone(dados.telefone_whatsapp)).first():
-        erro_validacao = "Esse número de WhatsApp já está conectado a outra empresa neste sistema."
+        return erro(f"Use um slug com apenas letras minúsculas, números e hífens (sem acentos ou espaços).{dica}")
+    if db.query(Empresa.id).filter(Empresa.slug == dados.slug).first():
+        return erro("Já existe uma empresa com esse slug.")
+    if not telefone:
+        return erro("Informe o telefone WhatsApp para conectar a empresa.")
+    if not telefone_valido(telefone):
+        return erro("Informe o telefone com DDD, por exemplo (86) 99999-0000.")
+    if db.query(Empresa.id).filter(Empresa.telefone_whatsapp == telefone).first():
+        return erro("Esse número de WhatsApp já está conectado a outra empresa neste sistema.")
 
-    if erro_validacao:
-        return templates.TemplateResponse(
-            request,
-            "admin/empresa_form.html",
-            page_context(request, title="Nova empresa", empresa=dados, action_url="/admin/empresas/nova", error=erro_validacao),
-            status_code=400,
-        )
-
-    nome_instancia = dados.slug
-    telefone_normalizado = _normalizar_telefone(dados.telefone_whatsapp)
-    webhook_url = f"{settings.public_base_url}/webhook?token={quote(settings.webhook_secret)}"
-
-    if await instancia_existe(nome_instancia):
-        return templates.TemplateResponse(
-            request,
-            "admin/empresa_form.html",
-            page_context(
-                request,
-                title="Nova empresa",
-                empresa=dados,
-                action_url="/admin/empresas/nova",
-                error=f"Já existe uma instância de WhatsApp com o identificador '{nome_instancia}'. Escolha outro slug.",
-            ),
-            status_code=400,
-        )
-
-    try:
-        await criar_instancia(nome_instancia, telefone_normalizado, webhook_url)
-    except EvolutionAPIConexaoError:
-        return templates.TemplateResponse(
-            request,
-            "admin/empresa_form.html",
-            page_context(
-                request,
-                title="Nova empresa",
-                empresa=dados,
-                action_url="/admin/empresas/nova",
-                error="Não foi possível conectar ao serviço de WhatsApp agora. Tente novamente em alguns instantes.",
-            ),
-            status_code=502,
-        )
-    except EvolutionAPIError as exc:
-        return templates.TemplateResponse(
-            request,
-            "admin/empresa_form.html",
-            page_context(
-                request,
-                title="Nova empresa",
-                empresa=dados,
-                action_url="/admin/empresas/nova",
-                error=f"O WhatsApp recusou a conexão: {exc}. Verifique o número informado e tente novamente.",
-            ),
-            status_code=502,
-        )
+    nome_instancia = None
+    if settings.whatsapp_habilitado:
+        nome_instancia = dados.slug
+        if await instancia_existe(nome_instancia):
+            return erro(f"Já existe uma instância de WhatsApp com o identificador '{nome_instancia}'. Escolha outro slug.")
+        webhook_url = f"{settings.public_base_url}/webhook?token={quote(settings.webhook_secret)}"
+        try:
+            await criar_instancia(nome_instancia, telefone, webhook_url)
+        except EvolutionAPIConexaoError:
+            return erro("Não foi possível conectar ao serviço de WhatsApp agora. Tente novamente em alguns instantes.", 502)
+        except EvolutionAPIError as exc:
+            return erro(f"O WhatsApp recusou a conexão: {exc}. Verifique o número informado e tente novamente.", 502)
 
     try:
         empresa = Empresa()
         _aplicar_dados_empresa(empresa, dados)
         _aplicar_mensagens_padrao(empresa, dados.nome)
-        empresa.telefone_whatsapp = telefone_normalizado
+        empresa.telefone_whatsapp = telefone
         empresa.evolution_instance_name = nome_instancia
+        empresa.ativo = ativo
+        if ativo:
+            empresa.ativado_em = agora_utc()
         db.add(empresa)
         db.commit()
         db.refresh(empresa)
     except IntegrityError:
         db.rollback()
-        logger.exception("Conflito ao salvar nova empresa pelo painel (slug=%s)", dados.slug)
-        await excluir_instancia(nome_instancia)
-        return templates.TemplateResponse(
-            request,
-            "admin/empresa_form.html",
-            page_context(
-                request,
-                title="Nova empresa",
-                empresa=dados,
-                action_url="/admin/empresas/nova",
-                error="Esse slug ou telefone acabou de ser usado por outro cadastro nesse instante. Volte e tente de novo.",
-            ),
-            status_code=400,
-        )
+        logger.exception("Conflito ao salvar nova empresa (slug=%s)", dados.slug)
+        if nome_instancia:
+            await excluir_instancia(nome_instancia)
+        return erro("Esse slug ou telefone acabou de ser usado por outro cadastro nesse instante. Volte e tente de novo.")
+    return empresa, None
 
-    return RedirectResponse(
-        url=f"/admin/empresas/{empresa.id}/conectar?message=Empresa criada com sucesso. Escaneie o QR code para conectar o WhatsApp.",
-        status_code=303,
+
+def _destino_apos_cadastro(empresa: Empresa) -> str:
+    if settings.whatsapp_habilitado:
+        return f"/admin/empresas/{empresa.id}/conectar?message=Empresa criada com sucesso. Escaneie o QR code para conectar o WhatsApp."
+    return "/admin/configurar-bot?message=Empresa cadastrada! Agora cadastre seus serviços e revise os horários."
+
+
+@admin_app.post("/empresas/nova")
+async def empresa_new_submit(request: Request, db: Session = Depends(get_db), _: None = Depends(require_superadmin)):
+    form = await request.form()
+    empresa, resposta_erro = await _cadastrar_empresa(
+        db,
+        request,
+        form,
+        template="admin/empresa_form.html",
+        title="Nova empresa",
+        action_url="/admin/empresas/nova",
+        ativo=parse_bool(form.get("ativo")),
     )
+    if resposta_erro:
+        return resposta_erro
+    if settings.whatsapp_habilitado:
+        return RedirectResponse(url=_destino_apos_cadastro(empresa), status_code=303)
+    return RedirectResponse(url="/admin/empresas?message=Empresa criada com sucesso.", status_code=303)
 
 
 @admin_app.get("/empresas/cadastrar", response_class=HTMLResponse)
@@ -872,111 +885,22 @@ async def empresa_cadastrar_submit(request: Request, db: Session = Depends(get_d
         return RedirectResponse(url="/admin/login", status_code=303)
 
     form = await request.form()
-    dados = form_namespace(form)
+    empresa, resposta_erro = await _cadastrar_empresa(
+        db,
+        request,
+        form,
+        template="admin/empresa_cadastrar.html",
+        title="Cadastrar minha empresa",
+        action_url="/admin/empresas/cadastrar",
+        ativo=False,
+    )
+    if resposta_erro:
+        return resposta_erro
 
-    erro_validacao = None
-    if not dados.slug or not SLUG_REGEX.fullmatch(dados.slug):
-        sugestao = gerar_slug(dados.nome or dados.slug or "")
-        dica = f" Sugestão: {sugestao}" if sugestao else ""
-        erro_validacao = f"Use um slug com apenas letras minúsculas, números e hífens (sem acentos ou espaços).{dica}"
-    elif db.query(Empresa.id).filter(Empresa.slug == dados.slug).first():
-        erro_validacao = "Já existe uma empresa com esse slug."
-    elif not _normalizar_telefone(dados.telefone_whatsapp):
-        erro_validacao = "Informe o telefone WhatsApp para conectar a empresa."
-    elif db.query(Empresa.id).filter(Empresa.telefone_whatsapp == _normalizar_telefone(dados.telefone_whatsapp)).first():
-        erro_validacao = "Esse número de WhatsApp já está conectado a outra empresa neste sistema."
-
-    if erro_validacao:
-        return templates.TemplateResponse(
-            request,
-            "admin/empresa_cadastrar.html",
-            page_context(request, title="Cadastrar minha empresa", empresa=dados, action_url="/admin/empresas/cadastrar", error=erro_validacao),
-            status_code=400,
-        )
-
-    nome_instancia = dados.slug
-    telefone_normalizado = _normalizar_telefone(dados.telefone_whatsapp)
-    webhook_url = f"{settings.public_base_url}/webhook?token={quote(settings.webhook_secret)}"
-
-    if await instancia_existe(nome_instancia):
-        return templates.TemplateResponse(
-            request,
-            "admin/empresa_cadastrar.html",
-            page_context(
-                request,
-                title="Cadastrar minha empresa",
-                empresa=dados,
-                action_url="/admin/empresas/cadastrar",
-                error=f"Já existe uma instância de WhatsApp com o identificador '{nome_instancia}'. Escolha outro slug.",
-            ),
-            status_code=400,
-        )
-
-    try:
-        await criar_instancia(nome_instancia, telefone_normalizado, webhook_url)
-    except EvolutionAPIConexaoError:
-        return templates.TemplateResponse(
-            request,
-            "admin/empresa_cadastrar.html",
-            page_context(
-                request,
-                title="Cadastrar minha empresa",
-                empresa=dados,
-                action_url="/admin/empresas/cadastrar",
-                error="Não foi possível conectar ao serviço de WhatsApp agora. Tente novamente em alguns instantes.",
-            ),
-            status_code=502,
-        )
-    except EvolutionAPIError as exc:
-        return templates.TemplateResponse(
-            request,
-            "admin/empresa_cadastrar.html",
-            page_context(
-                request,
-                title="Cadastrar minha empresa",
-                empresa=dados,
-                action_url="/admin/empresas/cadastrar",
-                error=f"O WhatsApp recusou a conexão: {exc}. Verifique o número informado e tente novamente.",
-            ),
-            status_code=502,
-        )
-
-    try:
-        empresa = Empresa()
-        _aplicar_dados_empresa(empresa, dados)
-        _aplicar_mensagens_padrao(empresa, dados.nome)
-        empresa.telefone_whatsapp = telefone_normalizado
-        empresa.evolution_instance_name = nome_instancia
-        empresa.ativo = False
-        db.add(empresa)
-        db.commit()
-        db.refresh(empresa)
-
-        vincular_empresa(db, usuario, empresa.id)
-    except IntegrityError:
-        db.rollback()
-        logger.exception("Conflito ao salvar empresa self-service (slug=%s)", dados.slug)
-        await excluir_instancia(nome_instancia)
-        return templates.TemplateResponse(
-            request,
-            "admin/empresa_cadastrar.html",
-            page_context(
-                request,
-                title="Cadastrar minha empresa",
-                empresa=dados,
-                action_url="/admin/empresas/cadastrar",
-                error="Esse slug ou telefone acabou de ser usado por outro cadastro nesse instante. Volte e tente de novo.",
-            ),
-            status_code=400,
-        )
-
+    vincular_empresa(db, usuario, empresa.id)
     request.session["usuario_empresa_id"] = usuario.empresa_id
     request.session["usuario_papel"] = usuario.papel
-
-    return RedirectResponse(
-        url=f"/admin/empresas/{empresa.id}/conectar?message=Empresa criada com sucesso. Escaneie o QR code para conectar o WhatsApp.",
-        status_code=303,
-    )
+    return RedirectResponse(url=_destino_apos_cadastro(empresa), status_code=303)
 
 
 @admin_app.get("/empresas/{empresa_id}/editar", response_class=HTMLResponse)
@@ -998,27 +922,35 @@ async def empresa_edit_page(request: Request, empresa_id: int, db: Session = Dep
 @admin_app.post("/empresas/{empresa_id}/editar")
 async def empresa_edit_submit(request: Request, empresa_id: int, db: Session = Depends(get_db), _: None = Depends(require_papel_admin)):
     form = await request.form()
+    empresa = load_empresa(db, request, empresa_id)
+    dados = form_namespace(form, empresa_id=empresa_id)
+
+    def erro(mensagem: str):
+        return templates.TemplateResponse(
+            request,
+            "admin/empresa_form.html",
+            page_context(request, title="Editar empresa", empresa=empresa, action_url=f"/admin/empresas/{empresa_id}/editar", error=mensagem),
+            status_code=400,
+        )
+
+    telefone = _normalizar_telefone(dados.telefone_whatsapp)
+    if not dados.nome:
+        return erro("Informe o nome do estabelecimento.")
+    if not SLUG_REGEX.fullmatch(dados.slug or ""):
+        return erro("O endereço da página só pode ter letras minúsculas, números e hífens.")
+    if not empresa.evolution_instance_name and dados.telefone_whatsapp and not telefone_valido(telefone):
+        return erro("Informe o telefone com DDD, por exemplo (86) 99999-0000.")
+
     try:
-        empresa = load_empresa(db, request, empresa_id)
-        _aplicar_dados_empresa(empresa, form_namespace(form, empresa_id=empresa_id))
+        _aplicar_dados_empresa(empresa, dados)
         db.commit()
     except IntegrityError:
         db.rollback()
         empresa = load_empresa(db, request, empresa_id)
-        return templates.TemplateResponse(
-            request,
-            "admin/empresa_form.html",
-            page_context(
-                request,
-                title="Editar empresa",
-                empresa=empresa,
-                action_url=f"/admin/empresas/{empresa_id}/editar",
-                error="Já existe uma empresa com esse slug.",
-            ),
-            status_code=400,
-        )
+        return erro("Esse endereço de página ou telefone já é usado por outra empresa.")
 
-    return RedirectResponse(url="/admin/empresas?message=Empresa atualizada com sucesso.", status_code=303)
+    destino = "/admin/empresas" if request.session.get("is_superadmin") else "/admin/configurar-bot"
+    return RedirectResponse(url=f"{destino}?message=Dados do estabelecimento atualizados.", status_code=303)
 
 
 @admin_app.post("/empresas/{empresa_id}/toggle")
@@ -1035,12 +967,19 @@ async def empresa_toggle(request: Request, empresa_id: int, db: Session = Depend
 @admin_app.post("/empresas/{empresa_id}/ativar")
 async def empresa_ativar(request: Request, empresa_id: int, db: Session = Depends(get_db), _: None = Depends(require_papel_admin)):
     empresa = load_empresa(db, request, empresa_id)
+    status = await _status_configuracao_bot(db, empresa)
+    if not status.pronto_para_ativar:
+        return RedirectResponse(
+            url="/admin/configurar-bot?error=Cadastre pelo menos um serviço ativo antes de abrir a agenda.", status_code=303
+        )
     empresa.ativo = True
     if not empresa.ativado_em:
         empresa.ativado_em = agora_utc()
     db.commit()
 
-    return RedirectResponse(url="/admin/configurar-bot?message=Bot ativado. Seus clientes já podem agendar pelo WhatsApp.", status_code=303)
+    return RedirectResponse(
+        url="/admin/configurar-bot?message=Agenda aberta! Seus clientes já podem agendar pelo link.", status_code=303
+    )
 
 
 @admin_app.post("/empresas/{empresa_id}/pausar")
@@ -1049,7 +988,9 @@ async def empresa_pausar(request: Request, empresa_id: int, db: Session = Depend
     empresa.ativo = False
     db.commit()
 
-    return RedirectResponse(url="/admin/configurar-bot?message=Bot pausado. Ele não vai responder no WhatsApp até você ativar de novo.", status_code=303)
+    return RedirectResponse(
+        url="/admin/configurar-bot?message=Agenda pausada. Ninguém consegue agendar até você abrir de novo.", status_code=303
+    )
 
 
 @admin_app.get("/empresas/{empresa_id}/excluir", response_class=HTMLResponse)
@@ -1091,6 +1032,23 @@ async def empresa_excluir_submit(request: Request, empresa_id: int, db: Session 
 @admin_app.get("/empresas/{empresa_id}/conectar", response_class=HTMLResponse)
 async def empresa_conectar_page(request: Request, empresa_id: int, db: Session = Depends(get_db), _: None = Depends(require_papel_admin)):
     empresa = load_empresa(db, request, empresa_id)
+    if not settings.whatsapp_habilitado:
+        return RedirectResponse(
+            url="/admin/configurar-bot?error=A integração com WhatsApp não está habilitada nesta instalação.", status_code=303
+        )
+    if not empresa.evolution_instance_name:
+        # Empresa cadastrada antes da integração ser habilitada: cria a instância agora.
+        webhook_url = f"{settings.public_base_url}/webhook?token={quote(settings.webhook_secret)}"
+        try:
+            if not await instancia_existe(empresa.slug):
+                await criar_instancia(empresa.slug, empresa.telefone_whatsapp, webhook_url)
+            empresa.evolution_instance_name = empresa.slug
+            db.commit()
+        except EvolutionAPIError:
+            return RedirectResponse(
+                url="/admin/configurar-bot?error=Não foi possível falar com o serviço de WhatsApp agora. Tente de novo em instantes.",
+                status_code=303,
+            )
 
     qrcode_erro = None
     try:
@@ -1111,7 +1069,7 @@ async def empresa_conectar_page(request: Request, empresa_id: int, db: Session =
             qrcode_erro=qrcode_erro,
             status_url=f"/admin/empresas/{empresa_id}/conectar/status",
             refresh_url=f"/admin/empresas/{empresa_id}/conectar/novo-qrcode",
-            next_url="/admin/configurar-bot?message=WhatsApp conectado! Agora vamos configurar como seu bot deve atender os clientes.",
+            next_url="/admin/configurar-bot?message=WhatsApp conectado! Seus clientes também podem agendar por lá.",
         ),
     )
 
@@ -1137,10 +1095,14 @@ async def empresa_conectar_novo_qrcode(request: Request, empresa_id: int, db: Se
 
 
 async def _status_configuracao_bot(db, empresa: Empresa) -> SimpleNamespace:
-    """Checklist de configuração calculado ao vivo — reaproveitado pelo hub e pelo dashboard."""
+    """Checklist de configuração calculado ao vivo — reaproveitado pelo hub e pelo dashboard.
+
+    Abrir a agenda só exige um serviço ativo: a página de agendamento funciona sem
+    WhatsApp. O WhatsApp (quando a integração está habilitada) é um canal a mais.
+    """
     whatsapp_conectado = False
     whatsapp_erro = False
-    if empresa.evolution_instance_name:
+    if settings.whatsapp_habilitado and empresa.evolution_instance_name:
         try:
             whatsapp_conectado = await estado_conexao(empresa.evolution_instance_name) == "open"
         except EvolutionAPIError:
@@ -1153,15 +1115,17 @@ async def _status_configuracao_bot(db, empresa: Empresa) -> SimpleNamespace:
         .scalar()
         or 0
     )
+    total_profissionais = len(profissionais_ativos(db, empresa.id))
     atendimento_personalizado = bool(empresa.mensagem_boas_vindas or empresa.mensagem_fora_horario or empresa.mensagem_atendimento_humano or empresa.mensagem_encerramento)
-    pronto_para_ativar = whatsapp_conectado and total_servicos_ativos > 0
 
     return SimpleNamespace(
         whatsapp_conectado=whatsapp_conectado,
         whatsapp_erro=whatsapp_erro,
         total_servicos_ativos=total_servicos_ativos,
+        total_profissionais=total_profissionais,
         atendimento_personalizado=atendimento_personalizado,
-        pronto_para_ativar=pronto_para_ativar,
+        pronto_para_ativar=total_servicos_ativos > 0,
+        link_agenda=link_agenda(empresa),
     )
 
 
@@ -1177,16 +1141,7 @@ async def configurar_bot(request: Request, db: Session = Depends(get_db), _: Non
     return templates.TemplateResponse(
         request,
         "admin/configurar_bot.html",
-        page_context(
-            request,
-            title="Configurar meu bot",
-            empresa=empresa,
-            whatsapp_conectado=status.whatsapp_conectado,
-            whatsapp_erro=status.whatsapp_erro,
-            total_servicos_ativos=status.total_servicos_ativos,
-            atendimento_personalizado=status.atendimento_personalizado,
-            pronto_para_ativar=status.pronto_para_ativar,
-        ),
+        page_context(request, title="Minha agenda", empresa=empresa, status=status),
     )
 
 
@@ -1257,6 +1212,40 @@ async def configurar_bot_lembretes_submit(request: Request, db: Session = Depend
     return RedirectResponse(url="/admin/configurar-bot?message=Canais de lembrete atualizados com sucesso.", status_code=303)
 
 
+DIAS_DA_SEMANA = ("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")
+
+
+def _contexto_horarios(request: Request, empresa: Empresa, **extra):
+    dias_abertos = {d for d in range(7) if d in _dias_semana_abertos(empresa)}
+    hoje = agora_local(empresa).date()
+    folgas = sorted(d for d in _datas_folga(empresa) if d >= hoje)
+    return page_context(
+        request,
+        title="Horários de atendimento",
+        empresa=empresa,
+        fusos=FUSOS_DISPONIVEIS,
+        dias_semana=DIAS_DA_SEMANA,
+        dias_abertos=dias_abertos,
+        folgas=folgas,
+        **extra,
+    )
+
+
+def _dias_semana_abertos(empresa: Empresa) -> set[int]:
+    return dias_funcionamento(empresa) - dias_indisponiveis(empresa)
+
+
+def _datas_folga(empresa: Empresa) -> set[date]:
+    return datas_indisponiveis(empresa)
+
+
+def _hora_valida(texto: str | None) -> time | None:
+    try:
+        return time.fromisoformat((texto or "").strip()[:5]) if texto else None
+    except ValueError:
+        return None
+
+
 @admin_app.get("/configurar-bot/horarios", response_class=HTMLResponse)
 async def configurar_bot_horarios_page(request: Request, db: Session = Depends(get_db), _: None = Depends(require_papel_admin)):
     empresa_id = _query_empresa_id(request)
@@ -1264,11 +1253,7 @@ async def configurar_bot_horarios_page(request: Request, db: Session = Depends(g
     if not empresa:
         return RedirectResponse(url="/admin/configurar-bot", status_code=303)
 
-    return templates.TemplateResponse(
-        request,
-        "admin/configurar_bot_horarios.html",
-        page_context(request, title="Configure seus horários", empresa=empresa, fusos=FUSOS_DISPONIVEIS),
-    )
+    return templates.TemplateResponse(request, "admin/configurar_bot_horarios.html", _contexto_horarios(request, empresa))
 
 
 @admin_app.post("/configurar-bot/horarios")
@@ -1279,11 +1264,45 @@ async def configurar_bot_horarios_submit(request: Request, db: Session = Depends
         return RedirectResponse(url="/admin/configurar-bot", status_code=303)
 
     form = await request.form()
-    empresa.horario_abertura = (form.get("horario_abertura") or "08:00").strip()
-    empresa.horario_fechamento = (form.get("horario_fechamento") or "18:00").strip()
-    empresa.intervalo_entre_atendimentos_minutos = parse_optional_int(form.get("intervalo_entre_atendimentos_minutos")) or 15
-    empresa.dias_indisponiveis = (form.get("dias_indisponiveis") or "").strip()
-    empresa.datas_indisponiveis = (form.get("datas_indisponiveis") or "").strip()
+    abertura = _hora_valida(form.get("horario_abertura"))
+    fechamento = _hora_valida(form.get("horario_fechamento"))
+    almoco_inicio = _hora_valida(form.get("horario_almoco_inicio"))
+    almoco_fim = _hora_valida(form.get("horario_almoco_fim"))
+    dias = sorted({d for d in (parse_optional_int(v) for v in form.getlist("dias")) if d is not None and 0 <= d <= 6})
+    intervalo = parse_int(form.get("intervalo_entre_atendimentos_minutos"), 0)
+
+    folgas = set()
+    for valor in [*form.getlist("folgas"), *form.getlist("nova_folga")]:
+        try:
+            folgas.add(date.fromisoformat(valor.strip()))
+        except (ValueError, AttributeError):
+            continue
+
+    erro = None
+    if not abertura or not fechamento or abertura >= fechamento:
+        erro = "O horário de abertura precisa ser antes do fechamento."
+    elif not dias:
+        erro = "Marque pelo menos um dia da semana de atendimento."
+    elif bool(almoco_inicio) != bool(almoco_fim):
+        erro = "Informe o início e o fim do almoço, ou deixe os dois em branco."
+    elif almoco_inicio and not (abertura <= almoco_inicio < almoco_fim <= fechamento):
+        erro = "O almoço precisa começar antes de terminar e ficar dentro do expediente."
+    elif not 0 <= intervalo <= 240:
+        erro = "O intervalo entre atendimentos deve ficar entre 0 e 240 minutos."
+    if erro:
+        return templates.TemplateResponse(
+            request, "admin/configurar_bot_horarios.html", _contexto_horarios(request, empresa, error=erro), status_code=400
+        )
+
+    empresa.horario_abertura = abertura.strftime("%H:%M")
+    empresa.horario_fechamento = fechamento.strftime("%H:%M")
+    empresa.horario_almoco_inicio = almoco_inicio.strftime("%H:%M") if almoco_inicio else None
+    empresa.horario_almoco_fim = almoco_fim.strftime("%H:%M") if almoco_fim else None
+    empresa.dias_funcionamento = ",".join(str(d) for d in dias)
+    empresa.dias_indisponiveis = ""  # consolidado em dias_funcionamento
+    hoje = agora_local(empresa).date()
+    empresa.datas_indisponiveis = ",".join(d.isoformat() for d in sorted(folgas) if d >= hoje)
+    empresa.intervalo_entre_atendimentos_minutos = intervalo
     fuso = (form.get("fuso_horario") or "").strip()
     if fuso in FUSOS_DISPONIVEIS:
         empresa.fuso_horario = fuso
@@ -1338,12 +1357,42 @@ async def servico_new_page(request: Request, db: Session = Depends(get_db), _: N
     )
 
 
+def _erro_servico(dados: SimpleNamespace) -> str | None:
+    if not dados.nome:
+        return "Informe o nome do serviço."
+    if not 5 <= dados.duracao_minutos <= 600:
+        return "A duração deve ficar entre 5 e 600 minutos."
+    if dados.preco is not None and dados.preco < 0:
+        return "O preço não pode ser negativo."
+    return None
+
+
+def _form_servico_com_erro(request: Request, db, dados: SimpleNamespace, erro: str, action_url: str, title: str):
+    return templates.TemplateResponse(
+        request,
+        "admin/servico_form.html",
+        page_context(
+            request,
+            title=title,
+            empresas=_empresas_visiveis(db, request),
+            servico=dados,
+            selected_empresa_id=dados.empresa_id,
+            action_url=action_url,
+            error=erro,
+        ),
+        status_code=400,
+    )
+
+
 @admin_app.post("/servicos/novo")
 async def servico_new_submit(request: Request, db: Session = Depends(get_db), _: None = Depends(require_papel_admin)):
     form = await request.form()
     empresa_id = _empresa_id_do_formulario(request, form)
     load_empresa(db, request, empresa_id)
     dados = form_namespace(form, empresa_id=empresa_id)
+    erro = _erro_servico(dados)
+    if erro:
+        return _form_servico_com_erro(request, db, dados, erro, "/admin/servicos/novo", "Novo serviço")
     servico = Servico()
     _aplicar_dados_servico(servico, dados)
     db.add(servico)
@@ -1377,7 +1426,12 @@ async def servico_edit_submit(request: Request, servico_id: int, db: Session = D
     servico = load_servico(db, request, servico_id)
     empresa_id = _empresa_id_do_formulario(request, form)
     load_empresa(db, request, empresa_id)
-    _aplicar_dados_servico(servico, form_namespace(form, empresa_id=empresa_id))
+    dados = form_namespace(form, empresa_id=empresa_id)
+    erro = _erro_servico(dados)
+    if erro:
+        dados.id = servico.id
+        return _form_servico_com_erro(request, db, dados, erro, f"/admin/servicos/{servico_id}/editar", "Editar serviço")
+    _aplicar_dados_servico(servico, dados)
     db.commit()
 
     return RedirectResponse(url=f"/admin/servicos?empresa_id={empresa_id}&message=Serviço atualizado com sucesso.", status_code=303)
@@ -1516,27 +1570,117 @@ async def conhecimento_delete(request: Request, conhecimento_id: int, db: Sessio
     return RedirectResponse(url=f"/admin/conhecimento?empresa_id={empresa_id}&message=Pergunta excluída com sucesso.", status_code=303)
 
 
+# ---------------------------------------------------------------------------
+# Profissionais
+# ---------------------------------------------------------------------------
+
+
+def load_profissional(db, request: Request, profissional_id: int) -> Profissional:
+    profissional = db.query(Profissional).filter(Profissional.id == profissional_id, Profissional.excluido_em.is_(None)).first()
+    if not profissional:
+        raise HTTPException(status_code=404, detail="profissional_nao_encontrado")
+    _assert_acesso_empresa(request, profissional.empresa_id)
+    return profissional
+
+
+def _redirecionar_profissionais(empresa_id: int, mensagem: str | None = None, erro: str | None = None):
+    query = f"empresa_id={empresa_id}"
+    if mensagem:
+        query += f"&message={quote(mensagem)}"
+    if erro:
+        query += f"&error={quote(erro)}"
+    return RedirectResponse(url=f"/admin/profissionais?{query}", status_code=303)
+
+
+@admin_app.get("/profissionais", response_class=HTMLResponse)
+async def profissionais_list(request: Request, db: Session = Depends(get_db), _: None = Depends(require_admin)):
+    empresas, empresa = _base_empresa_contexto(db, request, _query_empresa_id(request))
+    profissionais = []
+    if empresa:
+        profissionais = (
+            db.query(Profissional)
+            .filter(Profissional.empresa_id == empresa.id, Profissional.excluido_em.is_(None))
+            .order_by(Profissional.ativo.desc(), Profissional.nome.asc())
+            .all()
+        )
+    return templates.TemplateResponse(
+        request,
+        "admin/profissionais_list.html",
+        page_context(request, title="Profissionais", empresas=empresas, empresa=empresa, profissionais=profissionais),
+    )
+
+
+@admin_app.post("/profissionais/novo")
+async def profissional_new_submit(request: Request, db: Session = Depends(get_db), _: None = Depends(require_papel_admin)):
+    form = await request.form()
+    empresa = load_empresa(db, request, _empresa_id_do_formulario(request, form))
+    nome = (form.get("nome") or "").strip()[:80]
+    if not nome:
+        return _redirecionar_profissionais(empresa.id, erro="Informe o nome do profissional.")
+    db.add(Profissional(empresa_id=empresa.id, nome=nome, ativo=True))
+    db.commit()
+    return _redirecionar_profissionais(empresa.id, mensagem=f"{nome} foi adicionado(a) à equipe.")
+
+
+@admin_app.post("/profissionais/{profissional_id}/editar")
+async def profissional_edit_submit(request: Request, profissional_id: int, db: Session = Depends(get_db), _: None = Depends(require_papel_admin)):
+    profissional = load_profissional(db, request, profissional_id)
+    form = await request.form()
+    nome = (form.get("nome") or "").strip()[:80]
+    if not nome:
+        return _redirecionar_profissionais(profissional.empresa_id, erro="Informe o nome do profissional.")
+    profissional.nome = nome
+    db.commit()
+    return _redirecionar_profissionais(profissional.empresa_id, mensagem="Nome atualizado.")
+
+
+@admin_app.post("/profissionais/{profissional_id}/toggle")
+async def profissional_toggle(request: Request, profissional_id: int, db: Session = Depends(get_db), _: None = Depends(require_papel_admin)):
+    profissional = load_profissional(db, request, profissional_id)
+    profissional.ativo = not profissional.ativo
+    db.commit()
+    estado = "volta a receber agendamentos" if profissional.ativo else "não recebe novos agendamentos"
+    return _redirecionar_profissionais(profissional.empresa_id, mensagem=f"{profissional.nome} {estado}.")
+
+
+@admin_app.post("/profissionais/{profissional_id}/excluir")
+async def profissional_delete(request: Request, profissional_id: int, db: Session = Depends(get_db), _: None = Depends(require_papel_admin)):
+    """Exclusão lógica: os agendamentos já feitos continuam mostrando quem atendeu."""
+    profissional = load_profissional(db, request, profissional_id)
+    profissional.ativo = False
+    profissional.excluido_em = agora_utc()
+    db.commit()
+    return _redirecionar_profissionais(profissional.empresa_id, mensagem=f"{profissional.nome} foi removido(a) da equipe.")
+
+
+# ---------------------------------------------------------------------------
+# Agenda
+# ---------------------------------------------------------------------------
+
+PERIODOS_AGENDA = {"hoje": "Hoje", "proximos": "Próximos", "passados": "Anteriores", "todos": "Todos"}
+
+
 @admin_app.get("/agendamentos", response_class=HTMLResponse)
 async def agendamentos_list(request: Request, db: Session = Depends(get_db), _: None = Depends(require_admin)):
     empresa_id = _query_empresa_id(request)
-    status = request.query_params.get("status")
+    status = (request.query_params.get("status") or "").strip()
     data = (request.query_params.get("data") or "").strip()
-    servico_id = request.query_params.get("servico_id")
-    cliente_id = request.query_params.get("cliente_id")
+    periodo = request.query_params.get("periodo") or ("todos" if data else "proximos")
+    if periodo not in PERIODOS_AGENDA:
+        periodo = "proximos"
+    servico_id = parse_optional_int(request.query_params.get("servico_id"))
+    cliente_id = parse_optional_int(request.query_params.get("cliente_id"))
+    profissional_id = parse_optional_int(request.query_params.get("profissional_id"))
 
     empresas, empresa = _base_empresa_contexto(db, request, empresa_id)
+    filtro_empresa = [Agendamento.empresa_id == empresa_id] if empresa_id else []
     servicos = (
         db.query(Servico)
         .filter(Servico.excluido_em.is_(None), *([Servico.empresa_id == empresa_id] if empresa_id else []))
         .order_by(Servico.ordem_exibicao.asc(), Servico.nome.asc())
         .all()
     )
-    clientes = (
-        db.query(ClienteFinal)
-        .filter(*([ClienteFinal.empresa_id == empresa_id] if empresa_id else []))
-        .order_by(ClienteFinal.nome.asc())
-        .all()
-    )
+    profissionais = profissionais_ativos(db, empresa.id) if empresa else []
     query = (
         db.query(
             Agendamento,
@@ -1544,27 +1688,43 @@ async def agendamentos_list(request: Request, db: Session = Depends(get_db), _: 
             Servico.nome.label("servico_nome"),
             ClienteFinal.nome.label("cliente_nome"),
             ClienteFinal.telefone.label("cliente_telefone"),
+            Profissional.nome.label("profissional_nome"),
         )
         .join(Empresa, Agendamento.empresa_id == Empresa.id)
         .join(Servico, Agendamento.servico_id == Servico.id)
         .join(ClienteFinal, Agendamento.cliente_final_id == ClienteFinal.id)
-        .filter(*([Agendamento.empresa_id == empresa_id] if empresa_id else []))
-        .order_by(Agendamento.data_hora.desc())
+        .outerjoin(Profissional, Agendamento.profissional_id == Profissional.id)
+        .filter(*filtro_empresa)
     )
-    if status:
-        query = query.filter(Agendamento.status == status)
+
+    agora = agora_local(empresa)
+    inicio_hoje = datetime.combine(agora.date(), time.min)
+    if periodo == "hoje":
+        query = query.filter(Agendamento.data_hora >= inicio_hoje, Agendamento.data_hora < inicio_hoje + timedelta(days=1))
+    elif periodo == "proximos":
+        query = query.filter(Agendamento.data_hora >= inicio_hoje)
+    elif periodo == "passados":
+        query = query.filter(Agendamento.data_hora < inicio_hoje)
+    data_obj = None
     if data:
         try:
-            data_obj = datetime.fromisoformat(data).date()
+            data_obj = date.fromisoformat(data)
         except ValueError:
             data_obj = None
         if data_obj:
-            query = query.filter(func.date(Agendamento.data_hora) == data_obj)
+            inicio_dia = datetime.combine(data_obj, time.min)
+            query = query.filter(Agendamento.data_hora >= inicio_dia, Agendamento.data_hora < inicio_dia + timedelta(days=1))
+    if status:
+        query = query.filter(Agendamento.status == status)
     if servico_id:
-        query = query.filter(Agendamento.servico_id == int(servico_id))
+        query = query.filter(Agendamento.servico_id == servico_id)
     if cliente_id:
-        query = query.filter(Agendamento.cliente_final_id == int(cliente_id))
-    registros = query.all()
+        query = query.filter(Agendamento.cliente_final_id == cliente_id)
+    if profissional_id:
+        query = query.filter(Agendamento.profissional_id == profissional_id)
+
+    ordem = Agendamento.data_hora.desc() if periodo in ("passados", "todos") else Agendamento.data_hora.asc()
+    registros = query.order_by(ordem).limit(500).all()
 
     agendamentos = [
         {
@@ -1574,8 +1734,12 @@ async def agendamentos_list(request: Request, db: Session = Depends(get_db), _: 
             "cliente_nome": item.cliente_nome,
             "cliente_telefone": item.cliente_telefone,
             "cliente_final_id": item.Agendamento.cliente_final_id,
+            "profissional_nome": item.profissional_nome,
             "data_hora": item.Agendamento.data_hora,
             "status": item.Agendamento.status,
+            "origem": ORIGENS_AGENDAMENTO.get(item.Agendamento.origem or "whatsapp", item.Agendamento.origem),
+            "observacao": item.Agendamento.observacao,
+            "futuro": item.Agendamento.data_hora > agora,
         }
         for item in registros
     ]
@@ -1585,16 +1749,21 @@ async def agendamentos_list(request: Request, db: Session = Depends(get_db), _: 
         "admin/agendamentos_list.html",
         page_context(
             request,
-            title="Agendamentos",
+            title="Agenda",
             empresas=empresas,
+            empresa=empresa,
             servicos=servicos,
-            clientes=clientes,
+            profissionais=profissionais,
             agendamentos=agendamentos,
+            periodos=PERIODOS_AGENDA,
+            selected_periodo=periodo,
             selected_empresa_id=empresa.id if empresa else empresa_id,
-            selected_status=status or "",
-            selected_data=data,
-            selected_servico_id=int(servico_id) if servico_id else None,
-            selected_cliente_id=int(cliente_id) if cliente_id else None,
+            selected_status=status,
+            selected_data=data_obj.isoformat() if data_obj else "",
+            selected_servico_id=servico_id,
+            selected_cliente_id=cliente_id,
+            selected_profissional_id=profissional_id,
+            status_rotulo=_status_agendamento_rotulo,
         ),
     )
 
@@ -1607,14 +1776,183 @@ async def agendamento_status_submit(request: Request, agendamento_id: int, db: S
         raise HTTPException(status_code=400, detail="status_invalido")
 
     agendamento = load_agendamento(db, request, agendamento_id)
+    voltar = form.get("voltar") or f"/admin/agendamentos?empresa_id={agendamento.empresa_id}"
+    if not voltar.startswith("/admin/"):
+        voltar = "/admin/agendamentos"
+    separador = "&" if "?" in voltar else "?"
+
+    reativando = agendamento.status == "cancelado" and status in ("agendado", "confirmado")
+    if reativando and agendamento.data_hora > agora_local(agendamento.empresa):
+        # Reativar um cancelado não pode criar dois clientes no mesmo horário.
+        validacao = validar_agendamento(
+            db,
+            agendamento.empresa,
+            agendamento.servico,
+            agendamento.data_hora,
+            ignorar_agendamento_id=agendamento.id,
+            profissional_id=agendamento.profissional_id,
+            pelo_painel=True,
+        )
+        if not validacao.ok:
+            return RedirectResponse(url=f"{voltar}{separador}error={quote('Não dá para reativar: ' + validacao.mensagem)}", status_code=303)
 
     agendamento.status = status
     if status == "cancelado":
         agendamento.cancelado_em = agora_utc()
+        agendamento.motivo_cancelamento = agendamento.motivo_cancelamento or "Cancelado pela equipe"
     db.commit()
-    empresa_id = agendamento.empresa_id
 
-    return RedirectResponse(url=f"/admin/agendamentos?empresa_id={empresa_id}&message=Agendamento atualizado com sucesso.", status_code=303)
+    return RedirectResponse(url=f"{voltar}{separador}message={quote('Agendamento atualizado com sucesso.')}", status_code=303)
+
+
+def _contexto_form_agendamento(request, db, empresa: Empresa, params, agendamento: Agendamento | None = None, **extra):
+    """Formulário de novo agendamento/remarcação: escolhe serviço, profissional e dia; lista os horários livres."""
+    servicos = (
+        db.query(Servico)
+        .filter(Servico.empresa_id == empresa.id, Servico.ativo.is_(True), Servico.excluido_em.is_(None))
+        .order_by(Servico.ordem_exibicao.asc(), Servico.nome.asc())
+        .all()
+    )
+    profissionais = profissionais_ativos(db, empresa.id)
+    servico_id = parse_optional_int(params.get("servico_id")) or (agendamento.servico_id if agendamento else None)
+    servico = agendamento.servico if agendamento else next((s for s in servicos if s.id == servico_id), None)
+    if "profissional_id" in params:
+        profissional_id = parse_optional_int(params.get("profissional_id"))
+    else:
+        profissional_id = agendamento.profissional_id if agendamento else None
+    if profissional_id not in {p.id for p in profissionais}:
+        profissional_id = None
+    try:
+        dia = date.fromisoformat(params.get("data") or "")
+    except ValueError:
+        dia = agendamento.data_hora.date() if agendamento else agora_local(empresa).date()
+
+    horarios = []
+    if servico:
+        horarios = obter_slots_disponiveis(
+            db,
+            empresa,
+            servico,
+            inicio_busca=datetime.combine(dia, time.min),
+            dias_busca=0,
+            limite=500,
+            profissional_id=profissional_id,
+            ignorar_agendamento_id=agendamento.id if agendamento else None,
+        )
+    contexto = page_context(
+        request,
+        empresa=empresa,
+        servicos=servicos,
+        servico=servico,
+        profissionais=profissionais,
+        profissional_id=profissional_id,
+        dia=dia,
+        horarios=horarios,
+        agendamento=agendamento,
+        dados={
+            "nome": (params.get("nome") or "").strip(),
+            "telefone": (params.get("telefone") or "").strip(),
+            "email": (params.get("email") or "").strip(),
+            "observacao": (params.get("observacao") or "").strip(),
+            "horario": (params.get("horario") or "").strip(),
+        },
+    )
+    contexto.update(extra)
+    return contexto
+
+
+def _empresa_da_agenda(db, request: Request) -> Empresa | None:
+    _, empresa = _base_empresa_contexto(db, request, _query_empresa_id(request))
+    return empresa
+
+
+@admin_app.get("/agendamentos/novo", response_class=HTMLResponse)
+async def agendamento_new_page(request: Request, db: Session = Depends(get_db), _: None = Depends(require_admin)):
+    empresa = _empresa_da_agenda(db, request)
+    if not empresa:
+        return RedirectResponse(url="/admin/agendamentos?error=Escolha uma empresa para lançar o agendamento.", status_code=303)
+    contexto = _contexto_form_agendamento(request, db, empresa, request.query_params, title="Novo agendamento")
+    return templates.TemplateResponse(request, "admin/agendamento_form.html", contexto)
+
+
+@admin_app.post("/agendamentos/novo", response_class=HTMLResponse)
+async def agendamento_new_submit(request: Request, db: Session = Depends(get_db), _: None = Depends(require_admin)):
+    empresa = _empresa_da_agenda(db, request)
+    if not empresa:
+        return RedirectResponse(url="/admin/agendamentos", status_code=303)
+    form = await request.form()
+    contexto = _contexto_form_agendamento(request, db, empresa, form, title="Novo agendamento")
+    dados = contexto["dados"]
+    telefone = normalizar_telefone(dados["telefone"])
+
+    erro = None
+    inicio = None
+    try:
+        inicio = datetime.combine(contexto["dia"], time.fromisoformat(dados["horario"]))
+    except ValueError:
+        erro = "Escolha um horário."
+    if not contexto["servico"]:
+        erro = "Escolha o serviço."
+    elif not telefone_valido(telefone):
+        erro = "Informe o telefone do cliente com DDD."
+    elif dados["email"] and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", dados["email"]):
+        erro = "E-mail do cliente inválido."
+    if erro:
+        return templates.TemplateResponse(request, "admin/agendamento_form.html", {**contexto, "error": erro}, status_code=400)
+
+    agendamento, validacao = agendar_servico(
+        db,
+        empresa,
+        contexto["servico"],
+        telefone,
+        inicio,
+        profissional_id=contexto["profissional_id"],
+        nome=dados["nome"] or None,
+        email=dados["email"].lower() or None,
+        origem="painel",
+        observacao=dados["observacao"][:500] or None,
+        pelo_painel=True,
+    )
+    if not agendamento:
+        contexto = _contexto_form_agendamento(request, db, empresa, form, title="Novo agendamento", error=validacao.mensagem)
+        return templates.TemplateResponse(request, "admin/agendamento_form.html", contexto, status_code=409)
+
+    data = agendamento.data_hora.date().isoformat()
+    return RedirectResponse(
+        url=f"/admin/agendamentos?empresa_id={empresa.id}&data={data}&message={quote('Agendamento criado.')}", status_code=303
+    )
+
+
+@admin_app.get("/agendamentos/{agendamento_id}/remarcar", response_class=HTMLResponse)
+async def agendamento_remarcar_page(request: Request, agendamento_id: int, db: Session = Depends(get_db), _: None = Depends(require_admin)):
+    agendamento = load_agendamento(db, request, agendamento_id)
+    contexto = _contexto_form_agendamento(
+        request, db, agendamento.empresa, request.query_params, agendamento=agendamento, title="Remarcar agendamento"
+    )
+    return templates.TemplateResponse(request, "admin/agendamento_form.html", contexto)
+
+
+@admin_app.post("/agendamentos/{agendamento_id}/remarcar", response_class=HTMLResponse)
+async def agendamento_remarcar_submit(request: Request, agendamento_id: int, db: Session = Depends(get_db), _: None = Depends(require_admin)):
+    agendamento = load_agendamento(db, request, agendamento_id)
+    form = await request.form()
+    contexto = _contexto_form_agendamento(request, db, agendamento.empresa, form, agendamento=agendamento, title="Remarcar agendamento")
+    try:
+        inicio = datetime.combine(contexto["dia"], time.fromisoformat(contexto["dados"]["horario"]))
+    except ValueError:
+        return templates.TemplateResponse(request, "admin/agendamento_form.html", {**contexto, "error": "Escolha um horário."}, status_code=400)
+
+    resultado, validacao = reagendar_agendamento(
+        db, agendamento.empresa, agendamento, inicio, profissional_id=contexto["profissional_id"], pelo_painel=True
+    )
+    if not resultado:
+        return templates.TemplateResponse(request, "admin/agendamento_form.html", {**contexto, "error": validacao.mensagem}, status_code=409)
+
+    data = resultado.data_hora.date().isoformat()
+    return RedirectResponse(
+        url=f"/admin/agendamentos?empresa_id={resultado.empresa_id}&data={data}&message={quote('Agendamento remarcado.')}",
+        status_code=303,
+    )
 
 
 @admin_app.get("/clientes", response_class=HTMLResponse)

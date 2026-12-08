@@ -9,8 +9,8 @@
       </div>
       <form method="post" action="{{ action_url }}" class="row g-3">
         <div class="col-12">
-          <label class="form-label">Empresa</label>
-          <select name="empresa_id" class="form-select" required>
+          <label class="form-label" for="campo-empresa">Empresa</label>
+          <select id="campo-empresa" name="empresa_id" class="form-select" required>
             <option value="">Selecione</option>
             {% for empresa in empresas %}
             <option value="{{ empresa.id }}" {% if selected_empresa_id == empresa.id %}selected{% endif %}>{{ empresa.nome }}</option>
@@ -18,16 +18,21 @@
           </select>
         </div>
         <div class="col-12 col-lg-8">
-          <label class="form-label">Nome</label>
-          <input type="text" name="nome" class="form-control" required value="{{ servico.nome if servico else '' }}" />
+          <label class="form-label" for="campo-nome">Nome</label>
+          <input id="campo-nome" type="text" name="nome" class="form-control" required value="{{ servico.nome if servico else '' }}" />
         </div>
         <div class="col-12 col-lg-4">
-          <label class="form-label">Duração em minutos</label>
-          <input type="number" name="duracao_minutos" class="form-control" min="1" step="1" required value="{{ servico.duracao_minutos if servico else 30 }}" />
+          <label class="form-label" for="campo-duracao">Duração em minutos</label>
+          <input id="campo-duracao" type="number" name="duracao_minutos" class="form-control" min="5" max="600" step="5" required value="{{ servico.duracao_minutos if servico else 30 }}" />
         </div>
         <div class="col-12 col-lg-6">
-          <label class="form-label">Preço</label>
-          <input type="text" name="preco" class="form-control" placeholder="Ex.: 120.00" value="{{ servico.preco if servico and servico.preco is not none else '' }}" />
+          <label class="form-label" for="campo-preco">Preço</label>
+          <input id="campo-preco" type="text" name="preco" class="form-control" inputmode="decimal" placeholder="Ex.: 35,00" value="{{ ('%.2f'|format(servico.preco)).replace('.', ',') if servico and servico.preco is not none else '' }}" />
+          <div class="form-text">Opcional. Aparece para o cliente na página de agendamento.</div>
+        </div>
+        <div class="col-12">
+          <label class="form-label" for="campo-descricao">Descrição <span class="text-secondary">(opcional)</span></label>
+          <input type="text" name="descricao" id="campo-descricao" class="form-control" maxlength="200" placeholder="Ex.: corte na tesoura ou máquina, com lavagem" value="{{ (servico.descricao or '') if servico else '' }}" />
         </div>
         <div class="col-12 col-lg-6 d-flex align-items-end">
           <div class="form-check form-switch">

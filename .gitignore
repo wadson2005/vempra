@@ -35,3 +35,5 @@ Thumbs.db
 
 # Configuração local do Claude Code (não faz parte do produto)
 .claude/
+# Ambiente virtual local
+.venv/
