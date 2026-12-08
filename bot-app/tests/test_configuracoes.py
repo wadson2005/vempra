@@ -127,6 +127,31 @@ def test_obter_configuracao_e_idempotente(monkeypatch, tmp_path):
     assert primeira.id == segunda.id
 
 
+def test_obter_configuracao_preenche_campos_vazios_com_env_posterior(monkeypatch, tmp_path):
+    main, models, configuracoes, *_ = carregar_app(monkeypatch, tmp_path)
+
+    db = main.SessionLocal()
+    try:
+        configuracoes.atualizar_configuracao(db, resend_api_key=None, meta_phone_number_id="do-painel")
+    finally:
+        db.close()
+
+    # Chave adicionada ao .env depois de a linha de configuração já existir.
+    monkeypatch.setattr(configuracoes.settings, "resend_api_key", "re_nova")
+    monkeypatch.setattr(configuracoes.settings, "meta_phone_number_id", "do-env")
+
+    db = main.SessionLocal()
+    try:
+        config = configuracoes.obter_configuracao(db)
+        assert config.resend_api_key == "re_nova"
+        # Campos que não são chaves nunca são sobrescritos pelo .env.
+        assert config.meta_phone_number_id == "do-painel"
+    finally:
+        db.close()
+
+    assert configuracoes.obter_configuracao_isolada().resend_api_key == "re_nova"
+
+
 def test_atualizar_configuracao_persiste_mudancas(monkeypatch, tmp_path):
     main, models, configuracoes, *_ = carregar_app(monkeypatch, tmp_path)
 
