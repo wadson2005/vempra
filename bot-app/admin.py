@@ -56,6 +56,7 @@ from services.agenda import (
     reagendar_agendamento,
     validar_agendamento,
 )
+from publico import preco_formatado
 from services.notificacoes import link_agenda
 from services.texto_utils import gerar_slug, normalizar_telefone, telefone_valido
 from services.usuarios import (
@@ -74,6 +75,7 @@ logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+templates.env.globals["preco_formatado"] = preco_formatado
 admin_app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 SLUG_REGEX = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 admin_app.add_middleware(SessionMiddleware, secret_key=settings.session_secret_key, same_site="lax", https_only=True)

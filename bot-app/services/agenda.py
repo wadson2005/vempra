@@ -207,6 +207,16 @@ def _agendamentos_em_janela(db, empresa_id: int, inicio: datetime, fim: datetime
     return query.all()
 
 
+def passo_da_grade(duracao_minutos: int, buffer_minutos: int) -> int:
+    """De quanto em quanto tempo os horários são oferecidos.
+
+    Acompanha a duração do serviço mais o intervalo (um corte de 30 min vira
+    08:00, 08:30, 09:00...), limitado entre 15 e 30 minutos: nem uma lista de
+    horários de 5 em 5 minutos, nem buracos grandes para serviços longos.
+    """
+    return max(15, min(30, duracao_minutos + buffer_minutos))
+
+
 def profissionais_ativos(db, empresa_id: int) -> list[Profissional]:
     return (
         db.query(Profissional)
@@ -276,8 +286,8 @@ def obter_slots_disponiveis(
     abertura = horario_abertura(empresa)
     fechamento = horario_fechamento(empresa)
     buffer_minutos = intervalo_entre_atendimentos(empresa)
-    passo = timedelta(minutes=max(buffer_minutos, 5))
     duracao = timedelta(minutes=duracao_servico(servico))
+    passo = timedelta(minutes=passo_da_grade(duracao_servico(servico), buffer_minutos))
     agora = _agora(empresa)
     inicio_base = max(inicio_busca or agora, agora)
     periodo_faixa = _faixa_periodo(periodo)
