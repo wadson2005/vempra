@@ -23,7 +23,6 @@ def _seed_empresa(main, models, slug: str, nome: str, telefone: str, instancia: 
             slug=slug,
             segmento="clinica",
             telefone_whatsapp=telefone,
-            evolution_instance_name=instancia,
             horario_abertura="08:00",
             horario_fechamento="18:00",
             intervalo_entre_atendimentos_minutos=15,
@@ -151,7 +150,7 @@ def test_detalhe_cliente_mostra_historico_e_isola_por_empresa(monkeypatch, tmp_p
         assert resposta_outra_empresa.status_code == 404
 
 
-def test_dashboard_exibe_metricas_de_clientes_e_solicitacoes(monkeypatch, tmp_path):
+def test_dashboard_exibe_metricas_de_clientes(monkeypatch, tmp_path):
     main, models = carregar_app(monkeypatch, tmp_path)
 
     empresa = _seed_empresa(main, models, "clinica-a", "Clínica A", "5511999999991", "instancia-a")
@@ -163,7 +162,7 @@ def test_dashboard_exibe_metricas_de_clientes_e_solicitacoes(monkeypatch, tmp_pa
         resposta = client.get("/admin/dashboard")
         assert resposta.status_code == 200
         assert "Clientes" in resposta.text
-        assert "Solicitações pendentes" in resposta.text
+        assert "Agendamentos" in resposta.text
 
 
 def test_pagina_novo_cliente_lista_empresas(monkeypatch, tmp_path):

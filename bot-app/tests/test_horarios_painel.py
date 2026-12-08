@@ -50,7 +50,7 @@ def test_salva_dias_almoco_e_folgas(monkeypatch, tmp_path):
 
     with TestClient(main.app, base_url="https://testserver") as client:
         _login(client)
-        url = f"/admin/configurar-bot/horarios?empresa_id={empresa_id}"
+        url = f"/admin/configurar/horarios?empresa_id={empresa_id}"
         assert "Domingo" in client.get(url).text
         resposta = client.post(url, data=_form(nova_folga=[futura, passada, ""]), follow_redirects=False)
         assert resposta.status_code == 303
@@ -68,7 +68,7 @@ def test_salva_dias_almoco_e_folgas(monkeypatch, tmp_path):
 
 def test_rejeita_expediente_invertido_almoco_fora_e_sem_dias(monkeypatch, tmp_path):
     main, models, empresa_id = carregar(monkeypatch, tmp_path)
-    url = f"/admin/configurar-bot/horarios?empresa_id={empresa_id}"
+    url = f"/admin/configurar/horarios?empresa_id={empresa_id}"
 
     with TestClient(main.app, base_url="https://testserver") as client:
         _login(client)

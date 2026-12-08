@@ -1,7 +1,6 @@
 import logging
 
 from sqlalchemy import inspect, text
-from sqlalchemy.exc import DBAPIError
 
 from . import models  # noqa: F401
 from .database import Base, engine
@@ -34,23 +33,6 @@ def ensure_schema():
         _add_column_if_missing(conn, "empresas", "intervalo_entre_atendimentos_minutos INTEGER DEFAULT 15")
         _add_column_if_missing(conn, "empresas", "dias_indisponiveis VARCHAR DEFAULT ''")
         _add_column_if_missing(conn, "empresas", "datas_indisponiveis VARCHAR DEFAULT ''")
-        _add_column_if_missing(conn, "empresas", "palavra_ativacao VARCHAR DEFAULT 'oibot'")
-        _add_column_if_missing(
-            conn, "empresas", f"atendimento_automatico_ativo BOOLEAN DEFAULT {sql_bool(True)}"
-        )
-        _add_column_if_missing(
-            conn, "empresas", f"permitir_atendimento_humano BOOLEAN DEFAULT {sql_bool(True)}"
-        )
-        _add_column_if_missing(conn, "empresas", "horario_resposta_inicio VARCHAR(5) DEFAULT '08:00'")
-        _add_column_if_missing(conn, "empresas", "horario_resposta_fim VARCHAR(5) DEFAULT '18:00'")
-        _add_column_if_missing(conn, "empresas", "mensagem_fora_horario VARCHAR")
-        _add_column_if_missing(conn, "empresas", "tempo_max_conversa_minutos INTEGER DEFAULT 120")
-        _add_column_if_missing(conn, "empresas", "tempo_expiracao_contexto_minutos INTEGER DEFAULT 30")
-        _add_column_if_missing(conn, "empresas", "mensagem_boas_vindas VARCHAR")
-        _add_column_if_missing(conn, "empresas", "mensagem_encerramento VARCHAR")
-        _add_column_if_missing(conn, "empresas", "mensagem_atendimento_humano VARCHAR")
-        _add_column_if_missing(conn, "empresas", "mensagem_sem_horarios VARCHAR")
-        _add_column_if_missing(conn, "empresas", "mensagem_confirmacao VARCHAR")
         _add_column_if_missing(conn, "servicos", "descricao VARCHAR")
         _add_column_if_missing(conn, "servicos", "ordem_exibicao INTEGER DEFAULT 0")
         _add_column_if_missing(conn, "servicos", "excluido_em TIMESTAMP")
@@ -69,17 +51,15 @@ def ensure_schema():
         _add_column_if_missing(conn, "configuracao_sistema", "resend_api_key VARCHAR")
         _add_column_if_missing(conn, "configuracao_sistema", "email_from_endereco VARCHAR")
         _add_column_if_missing(conn, "configuracao_sistema", "email_from_nome VARCHAR")
-        _add_column_if_missing(conn, "empresas", "estado_conexao_whatsapp VARCHAR")
-        _add_column_if_missing(conn, "empresas", "estado_conexao_atualizado_em TIMESTAMP")
         _add_column_if_missing(conn, "empresas", f"fuso_horario VARCHAR DEFAULT '{FUSO_PADRAO}'")
         _add_column_if_missing(conn, "agendamentos", "profissional_id INTEGER REFERENCES profissionais(id)")
-        _add_column_if_missing(conn, "agendamentos", "origem VARCHAR DEFAULT 'whatsapp'")
+        _add_column_if_missing(conn, "agendamentos", "origem VARCHAR DEFAULT 'painel'")
         _add_column_if_missing(conn, "agendamentos", "observacao VARCHAR")
         _add_column_if_missing(conn, "agendamentos", "criado_em TIMESTAMP")
         _criar_indices(conn)
         _backfill_ativado_em(conn)
         _permitir_usuario_sem_empresa(conn)
-        _adicionar_unique_telefone_whatsapp(conn)
+        _remover_estruturas_do_whatsapp(conn)
 
 
 INDICES = (
@@ -128,41 +108,52 @@ def _permitir_usuario_sem_empresa(conn):
     conn.execute(text("ALTER TABLE usuarios_painel ALTER COLUMN empresa_id DROP NOT NULL"))
 
 
-def _adicionar_unique_telefone_whatsapp(conn):
-    """Impede duas empresas com o mesmo `telefone_whatsapp` — proteção real contra
-    duas empresas conectando o mesmo número (a validação da rota é a primeira
-    linha de defesa, isso aqui é a garantia contra corrida entre requisições
-    simultâneas).
+COLUNAS_REMOVIDAS = {
+    "empresas": (
+        "evolution_instance_name",
+        "palavra_ativacao",
+        "atendimento_automatico_ativo",
+        "permitir_atendimento_humano",
+        "horario_resposta_inicio",
+        "horario_resposta_fim",
+        "mensagem_fora_horario",
+        "tempo_max_conversa_minutos",
+        "tempo_expiracao_contexto_minutos",
+        "mensagem_boas_vindas",
+        "mensagem_encerramento",
+        "mensagem_atendimento_humano",
+        "mensagem_sem_horarios",
+        "mensagem_confirmacao",
+        "estado_conexao_whatsapp",
+        "estado_conexao_atualizado_em",
+    ),
+    "configuracao_sistema": (
+        "meta_token",
+        "meta_phone_number_id",
+        "meta_business_id",
+        "ai_enabled",
+        "ai_provider",
+        "ai_api_key",
+        "ai_model",
+        "ai_timeout_segundos",
+        "ai_cache_ttl_segundos",
+    ),
+}
+TABELAS_REMOVIDAS = ("solicitacoes_atendimento", "empresa_conhecimento", "conversas_iniciadas")
 
-    SQLite (testes) já nasce com a constraint via `unique=True` no modelo. Em
-    Postgres precisa de ALTER TABLE — idempotente (checa se já existe antes) e
-    nunca derruba o boot: se já houver telefones duplicados em produção (dado
-    anterior a essa migration), a constraint falha e o erro fica só registrado
-    no log, sem impedir o resto da aplicação de subir. Nesse caso a duplicidade
-    precisa ser resolvida manualmente antes da constraint conseguir ser criada.
+
+def _remover_estruturas_do_whatsapp(conn):
+    """Remove tabelas, colunas e a constraint do atendimento por WhatsApp/IA, que saiu do produto.
+
+    Idempotente (IF EXISTS). Só em PostgreSQL: bancos SQLite (testes) já nascem
+    do modelo atual, sem essas estruturas.
     """
     if conn.dialect.name != "postgresql":
         return
-    existe = conn.execute(
-        text(
-            "SELECT 1 FROM pg_constraint "
-            "WHERE conname = 'uq_empresas_telefone_whatsapp' AND conrelid = 'empresas'::regclass"
-        )
-    ).first()
-    if existe:
-        logger.debug("Constraint uq_empresas_telefone_whatsapp já existe em empresas — nada a fazer.")
-        return
-    try:
-        with conn.begin_nested():  # savepoint: uma falha aqui não derruba as outras migrations desta transação
-            conn.execute(
-                text("ALTER TABLE empresas ADD CONSTRAINT uq_empresas_telefone_whatsapp UNIQUE (telefone_whatsapp)")
-            )
-    except DBAPIError:
-        logger.error(
-            "Não foi possível criar a constraint UNIQUE em empresas.telefone_whatsapp — "
-            "provavelmente já existem números duplicados no banco. A validação da rota "
-            "(admin.py) continua ativa sozinha até isso ser resolvido manualmente e o "
-            "processo ser reiniciado."
-        )
-    else:
-        logger.info("Constraint uq_empresas_telefone_whatsapp criada com sucesso em empresas.telefone_whatsapp.")
+    conn.execute(text("ALTER TABLE empresas DROP CONSTRAINT IF EXISTS uq_empresas_telefone_whatsapp"))
+    conn.execute(text("ALTER TABLE agendamentos ALTER COLUMN origem SET DEFAULT 'painel'"))
+    for tabela in TABELAS_REMOVIDAS:
+        conn.execute(text(f"DROP TABLE IF EXISTS {tabela}"))
+    for tabela, colunas in COLUNAS_REMOVIDAS.items():
+        for coluna in colunas:
+            conn.execute(text(f"ALTER TABLE {tabela} DROP COLUMN IF EXISTS {coluna}"))

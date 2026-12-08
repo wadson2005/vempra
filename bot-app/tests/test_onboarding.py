@@ -1,6 +1,5 @@
 import importlib
 from pathlib import Path
-from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
 
@@ -112,19 +111,6 @@ def test_raiz_redireciona_logado_para_dashboard(monkeypatch, tmp_path):
     assert resposta.headers["location"] == "/admin/dashboard"
 
 
-def _mockar_evolution(admin_module, *, criar_ok=True, ja_existe=False, erro=None):
-    from integrations.evolution_client import EvolutionAPIConexaoError
-
-    if criar_ok:
-        admin_module.criar_instancia = AsyncMock(return_value={"instance": {"status": "created"}})
-    else:
-        admin_module.criar_instancia = AsyncMock(side_effect=erro or EvolutionAPIConexaoError("Não foi possível conectar à Evolution API."))
-    admin_module.excluir_instancia = AsyncMock(return_value=None)
-    admin_module.gerar_qrcode = AsyncMock(return_value={"pairingCode": "WZYEH1YY", "code": "2@abc", "count": 1})
-    admin_module.instancia_existe = AsyncMock(return_value=ja_existe)
-    admin_module.estado_conexao = AsyncMock(return_value="close")
-
-
 def _dados_empresa(**overrides):
     dados = {
         "nome": "Clínica Sorriso Feliz",
@@ -138,17 +124,13 @@ def _dados_empresa(**overrides):
 
 def test_cadastrar_empresa_self_service_vincula_usuario_como_admin(monkeypatch, tmp_path):
     main, admin_module, models = carregar_app(monkeypatch, tmp_path)
-    _mockar_evolution(admin_module)
 
     with TestClient(main.app, base_url="https://testserver") as client:
         client.post("/onboarding", data=_dados_conta())
 
         resposta = client.post("/admin/empresas/cadastrar", data=_dados_empresa(), follow_redirects=False)
         assert resposta.status_code == 303
-        assert "/conectar" in resposta.headers["location"]
-
-        admin_module.criar_instancia.assert_awaited_once()
-        assert admin_module.criar_instancia.call_args.args[0] == "clinica-sorriso-feliz"
+        assert resposta.headers["location"].startswith("/admin/configurar?message=")
 
     db = main.SessionLocal()
     try:
@@ -161,16 +143,10 @@ def test_cadastrar_empresa_self_service_vincula_usuario_como_admin(monkeypatch, 
     assert empresa.ativado_em is None
     assert usuario.empresa_id == empresa.id
     assert usuario.papel == "admin"
-    # configuração rápida: já nasce pronta pra funcionar, sem exigir passo extra
-    assert empresa.atendimento_automatico_ativo is True
-    assert empresa.permitir_atendimento_humano is True
-    assert empresa.palavra_ativacao == "oibot"
-    assert empresa.mensagem_boas_vindas and "Clínica Sorriso Feliz" in empresa.mensagem_boas_vindas
 
 
 def test_cadastrar_empresa_bloqueado_para_quem_ja_tem_empresa(monkeypatch, tmp_path):
     main, admin_module, models = carregar_app(monkeypatch, tmp_path)
-    _mockar_evolution(admin_module)
 
     with TestClient(main.app, base_url="https://testserver") as client:
         client.post("/onboarding", data=_dados_conta())
@@ -184,7 +160,11 @@ def test_cadastrar_empresa_bloqueado_para_quem_ja_tem_empresa(monkeypatch, tmp_p
 
     assert resposta.status_code == 303
     assert resposta.headers["location"] == "/admin/dashboard"
-    admin_module.criar_instancia.assert_awaited_once()  # não chamou de novo pra segunda tentativa
+    db = main.SessionLocal()
+    try:
+        assert db.query(models.Empresa).count() == 1
+    finally:
+        db.close()
 
 
 def test_rotas_de_empresa_redirecionam_usuario_sem_empresa_para_dashboard(monkeypatch, tmp_path):
@@ -212,7 +192,6 @@ def _adicionar_servico(main, models, slug="clinica-sorriso-feliz"):
 
 def test_abrir_agenda_exige_servico_ativo_e_marca_ativado_em(monkeypatch, tmp_path):
     main, admin_module, models = carregar_app(monkeypatch, tmp_path)
-    _mockar_evolution(admin_module)
 
     with TestClient(main.app, base_url="https://testserver") as client:
         client.post("/onboarding", data=_dados_conta())
@@ -247,9 +226,8 @@ def test_abrir_agenda_exige_servico_ativo_e_marca_ativado_em(monkeypatch, tmp_pa
     assert empresa.ativado_em is not None
 
 
-def test_pausar_bot_mantem_ativado_em_para_distinguir_de_nunca_configurado(monkeypatch, tmp_path):
+def test_pausar_agenda_mantem_ativado_em_para_distinguir_de_nunca_configurado(monkeypatch, tmp_path):
     main, admin_module, models = carregar_app(monkeypatch, tmp_path)
-    _mockar_evolution(admin_module)
 
     with TestClient(main.app, base_url="https://testserver") as client:
         client.post("/onboarding", data=_dados_conta())
@@ -275,15 +253,14 @@ def test_pausar_bot_mantem_ativado_em_para_distinguir_de_nunca_configurado(monke
     assert empresa.ativado_em is not None
 
 
-def test_configurar_bot_hub_reflete_estado_real(monkeypatch, tmp_path):
+def test_configurar_reflete_estado_real(monkeypatch, tmp_path):
     main, admin_module, models = carregar_app(monkeypatch, tmp_path)
-    _mockar_evolution(admin_module)
 
     with TestClient(main.app, base_url="https://testserver") as client:
         client.post("/onboarding", data=_dados_conta())
         client.post("/admin/empresas/cadastrar", data=_dados_empresa())
 
-        hub_sem_servico = client.get("/admin/configurar-bot")
+        hub_sem_servico = client.get("/admin/configurar")
         assert "Abra sua agenda" in hub_sem_servico.text
 
         db = main.SessionLocal()
@@ -295,86 +272,23 @@ def test_configurar_bot_hub_reflete_estado_real(monkeypatch, tmp_path):
         finally:
             db.close()
 
-        admin_module.estado_conexao = AsyncMock(return_value="open")
-        hub_pronto = client.get("/admin/configurar-bot")
+        hub_pronto = client.get("/admin/configurar")
         assert "Tudo pronto para abrir sua agenda" in hub_pronto.text
 
 
-def test_configurar_bot_atendimento_salva_mensagens_customizadas(monkeypatch, tmp_path):
+def test_configurar_lembretes_salva_canal_escolhido(monkeypatch, tmp_path):
     main, admin_module, models = carregar_app(monkeypatch, tmp_path)
-    _mockar_evolution(admin_module)
 
     with TestClient(main.app, base_url="https://testserver") as client:
         client.post("/onboarding", data=_dados_conta())
         client.post("/admin/empresas/cadastrar", data=_dados_empresa())
 
-        resposta = client.post(
-            "/admin/configurar-bot/atendimento",
-            data={"mensagem_boas_vindas": "Olá! Bem-vindo à Clínica Sorriso Feliz."},
-            follow_redirects=False,
-        )
-        assert resposta.status_code == 303
-
-    db = main.SessionLocal()
-    try:
-        empresa = db.query(models.Empresa).filter_by(slug="clinica-sorriso-feliz").one()
-    finally:
-        db.close()
-    assert empresa.mensagem_boas_vindas == "Olá! Bem-vindo à Clínica Sorriso Feliz."
-
-
-def test_configurar_bot_atendimento_mostra_tudo_pre_preenchido(monkeypatch, tmp_path):
-    main, admin_module, models = carregar_app(monkeypatch, tmp_path)
-    _mockar_evolution(admin_module)
-
-    with TestClient(main.app, base_url="https://testserver") as client:
-        client.post("/onboarding", data=_dados_conta())
-        client.post("/admin/empresas/cadastrar", data=_dados_empresa())
-
-        pagina = client.get("/admin/configurar-bot/atendimento")
-
-    assert pagina.status_code == 200
-    assert "oibot" in pagina.text
-    assert "Clínica Sorriso Feliz" in pagina.text
-
-
-def test_configurar_bot_atendimento_salva_palavra_de_ativacao_customizada(monkeypatch, tmp_path):
-    main, admin_module, models = carregar_app(monkeypatch, tmp_path)
-    _mockar_evolution(admin_module)
-
-    with TestClient(main.app, base_url="https://testserver") as client:
-        client.post("/onboarding", data=_dados_conta())
-        client.post("/admin/empresas/cadastrar", data=_dados_empresa())
-
-        resposta = client.post(
-            "/admin/configurar-bot/atendimento",
-            data={"palavra_ativacao": "quero marcar, agendar"},
-            follow_redirects=False,
-        )
-        assert resposta.status_code == 303
-
-    db = main.SessionLocal()
-    try:
-        empresa = db.query(models.Empresa).filter_by(slug="clinica-sorriso-feliz").one()
-    finally:
-        db.close()
-    assert empresa.palavra_ativacao == "quero marcar, agendar"
-
-
-def test_configurar_bot_lembretes_salva_canal_escolhido(monkeypatch, tmp_path):
-    main, admin_module, models = carregar_app(monkeypatch, tmp_path)
-    _mockar_evolution(admin_module)
-
-    with TestClient(main.app, base_url="https://testserver") as client:
-        client.post("/onboarding", data=_dados_conta())
-        client.post("/admin/empresas/cadastrar", data=_dados_empresa())
-
-        pagina = client.get("/admin/configurar-bot/lembretes")
+        pagina = client.get("/admin/configurar/lembretes")
         assert pagina.status_code == 200
         assert "Lembrete por e-mail" in pagina.text
 
         resposta = client.post(
-            "/admin/configurar-bot/lembretes",
+            "/admin/configurar/lembretes",
             data={"lembrete_canal_email": "on"},
             follow_redirects=False,
         )
@@ -394,7 +308,6 @@ def _login(client: TestClient, email: str, senha: str = "senha-super-segura"):
 
 def test_isolamento_multi_tenant_nas_rotas_de_ativar_pausar_e_hub(monkeypatch, tmp_path):
     main, admin_module, models = carregar_app(monkeypatch, tmp_path)
-    _mockar_evolution(admin_module)
 
     with TestClient(main.app, base_url="https://testserver") as client:
         client.post("/onboarding", data=_dados_conta(email="dona-a@exemplo.com"))
@@ -424,7 +337,7 @@ def test_isolamento_multi_tenant_nas_rotas_de_ativar_pausar_e_hub(monkeypatch, t
         assert client.post(f"/admin/empresas/{empresa_b.id}/ativar").status_code == 404
         assert client.post(f"/admin/empresas/{empresa_b.id}/pausar").status_code == 404
 
-        hub = client.get(f"/admin/configurar-bot?empresa_id={empresa_b.id}")
+        hub = client.get(f"/admin/configurar?empresa_id={empresa_b.id}")
         assert "Empresa A" in hub.text
         assert "Empresa B" not in hub.text
 
@@ -438,16 +351,14 @@ def test_isolamento_multi_tenant_nas_rotas_de_ativar_pausar_e_hub(monkeypatch, t
     assert empresa_a.ativo is False
 
 
-def test_whatsapp_conectado_nao_implica_bot_ativo(monkeypatch, tmp_path):
+def test_cadastrar_empresa_nao_abre_a_agenda_sozinho(monkeypatch, tmp_path):
     main, admin_module, models = carregar_app(monkeypatch, tmp_path)
-    _mockar_evolution(admin_module)
 
     with TestClient(main.app, base_url="https://testserver") as client:
         client.post("/onboarding", data=_dados_conta())
         client.post("/admin/empresas/cadastrar", data=_dados_empresa())
 
-        admin_module.estado_conexao = AsyncMock(return_value="open")
-        hub = client.get("/admin/configurar-bot")
+        hub = client.get("/admin/configurar")
         assert "Sua agenda está aberta" not in hub.text
 
     db = main.SessionLocal()
@@ -460,7 +371,6 @@ def test_whatsapp_conectado_nao_implica_bot_ativo(monkeypatch, tmp_path):
 
 def test_dashboard_mostra_status_de_configuracao_pendente(monkeypatch, tmp_path):
     main, admin_module, models = carregar_app(monkeypatch, tmp_path)
-    _mockar_evolution(admin_module)
 
     with TestClient(main.app, base_url="https://testserver") as client:
         client.post("/onboarding", data=_dados_conta())
@@ -472,7 +382,6 @@ def test_dashboard_mostra_status_de_configuracao_pendente(monkeypatch, tmp_path)
 
 def test_usuario_retorna_apos_logout_e_ve_progresso_persistido(monkeypatch, tmp_path):
     main, admin_module, models = carregar_app(monkeypatch, tmp_path)
-    _mockar_evolution(admin_module)
 
     with TestClient(main.app, base_url="https://testserver") as client:
         client.post("/onboarding", data=_dados_conta())
@@ -490,13 +399,12 @@ def test_usuario_retorna_apos_logout_e_ve_progresso_persistido(monkeypatch, tmp_
         client.get("/admin/logout")
 
         # nao autenticado, tentar acessar hub -> vai pro login
-        resposta_anonima = client.get("/admin/configurar-bot", follow_redirects=False)
+        resposta_anonima = client.get("/admin/configurar", follow_redirects=False)
         assert resposta_anonima.status_code == 303
         assert resposta_anonima.headers["location"] == "/admin/login"
 
         _login(client, "maria@exemplo.com")
-        admin_module.estado_conexao = AsyncMock(return_value="open")
-        hub = client.get("/admin/configurar-bot")
+        hub = client.get("/admin/configurar")
 
     assert "1 serviço(s) ativo(s)" in hub.text
     assert "Tudo pronto para abrir sua agenda" in hub.text

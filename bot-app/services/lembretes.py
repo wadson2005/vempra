@@ -85,8 +85,7 @@ async def _enviar_lembrete_email(db, agendamento: Agendamento) -> bool:
 async def enviar_lembrete(db, agendamento: Agendamento) -> bool:
     """Envia o lembrete por e-mail para a empresa que tiver o canal ativado.
 
-    Único canal disponível no momento (o lembrete por WhatsApp foi removido por
-    depender de aprovação de template no Meta Business Manager). Se o cliente
+    Se o cliente
     não tiver e-mail cadastrado, fecha o ciclo sem tentar de novo a cada rodada
     do loop de lembretes, em vez de ficar reprocessando o mesmo agendamento.
     """

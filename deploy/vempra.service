@@ -12,8 +12,8 @@ Group=vempra
 WorkingDirectory=/opt/vempra/current
 EnvironmentFile=/opt/vempra/shared/vempra.env
 # Só na interface local: o nginx é a única porta de entrada pública.
-# Um único worker: sem Redis, o estado de conversa e o rate limit ficam na
-# memória do processo (ver core/redis_client.py).
+# Um único worker: o limite de tentativas (login, cadastro) fica na memória
+# do processo (ver core/rate_limit.py).
 ExecStart=/opt/vempra/current/.venv/bin/uvicorn main:app \
     --host 127.0.0.1 --port 8002 --workers 1 \
     --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header

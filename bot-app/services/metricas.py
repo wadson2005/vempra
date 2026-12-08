@@ -1,31 +1,18 @@
 from __future__ import annotations
 
-import logging
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sqlalchemy import func
 
-from core.models import Agendamento, ClienteFinal, ConversaIniciada, Empresa, Servico, SolicitacaoAtendimento
+from core.models import Agendamento, ClienteFinal, Empresa, Servico
 from core.tempo import agora_utc
 
 from .agenda import PERIODOS
 
-logger = logging.getLogger(__name__)
-
 DIAS_SEMANA_PT = ("Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado", "Domingo")
 HORA_INICIO_TARDE = PERIODOS["tarde"][0].hour
-
-
-def registrar_conversa_iniciada(db, empresa_id: int, telefone: str) -> None:
-    """Loga o início de uma conversa nova. Nunca deixa uma falha aqui derrubar o webhook."""
-    try:
-        db.add(ConversaIniciada(empresa_id=empresa_id, telefone=telefone))
-        db.commit()
-    except Exception:
-        db.rollback()
-        logger.exception("Falha ao registrar conversa iniciada (empresa_id=%s)", empresa_id)
 
 
 def _filtro_empresa(coluna, empresa_id: int | None):
@@ -36,10 +23,8 @@ def _filtro_empresa(coluna, empresa_id: int | None):
 class MetricasPeriodo:
     data_inicio: datetime
     data_fim: datetime
-    conversas_iniciadas: int = 0
     agendamentos_realizados: int = 0
     cancelamentos: int = 0
-    solicitacoes_atendimento: int = 0
     clientes_novos: int = 0
     clientes_recorrentes: int = 0
     servico_mais_solicitado: str | None = None
@@ -47,12 +32,6 @@ class MetricasPeriodo:
     horario_mais_solicitado: str | None = None
     periodo_tarde_percentual: float = 0.0
     dia_semana_mais_movimentado: str | None = None
-
-    @property
-    def taxa_conversao(self) -> float:
-        if not self.conversas_iniciadas:
-            return 0.0
-        return self.agendamentos_realizados / self.conversas_iniciadas
 
     @property
     def taxa_cancelamento(self) -> float:
@@ -63,12 +42,6 @@ class MetricasPeriodo:
 
 
 def calcular_metricas(db, empresa_id: int | None, data_inicio: datetime, data_fim: datetime) -> MetricasPeriodo:
-    conversas_iniciadas = db.query(func.count(ConversaIniciada.id)).filter(
-        ConversaIniciada.criado_em >= data_inicio,
-        ConversaIniciada.criado_em <= data_fim,
-        *_filtro_empresa(ConversaIniciada.empresa_id, empresa_id),
-    ).scalar() or 0
-
     agendamentos_realizados = db.query(func.count(Agendamento.id)).filter(
         Agendamento.data_hora >= data_inicio,
         Agendamento.data_hora <= data_fim,
@@ -81,12 +54,6 @@ def calcular_metricas(db, empresa_id: int | None, data_inicio: datetime, data_fi
         Agendamento.cancelado_em >= data_inicio,
         Agendamento.cancelado_em <= data_fim,
         *_filtro_empresa(Agendamento.empresa_id, empresa_id),
-    ).scalar() or 0
-
-    solicitacoes_atendimento = db.query(func.count(SolicitacaoAtendimento.id)).filter(
-        SolicitacaoAtendimento.criado_em >= data_inicio,
-        SolicitacaoAtendimento.criado_em <= data_fim,
-        *_filtro_empresa(SolicitacaoAtendimento.empresa_id, empresa_id),
     ).scalar() or 0
 
     clientes_novos = db.query(func.count(ClienteFinal.id)).filter(
@@ -136,10 +103,8 @@ def calcular_metricas(db, empresa_id: int | None, data_inicio: datetime, data_fi
     return MetricasPeriodo(
         data_inicio=data_inicio,
         data_fim=data_fim,
-        conversas_iniciadas=conversas_iniciadas,
         agendamentos_realizados=agendamentos_realizados,
         cancelamentos=cancelamentos,
-        solicitacoes_atendimento=solicitacoes_atendimento,
         clientes_novos=clientes_novos,
         clientes_recorrentes=clientes_recorrentes,
         servico_mais_solicitado=servico_mais_solicitado,

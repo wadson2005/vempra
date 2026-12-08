@@ -13,42 +13,24 @@ logger = logging.getLogger(__name__)
 CONFIGURACAO_ID = 1
 
 _CAMPOS_EDITAVEIS = (
-    "meta_token",
-    "meta_phone_number_id",
-    "meta_business_id",
     "lembrete_antecedencia_horas",
     "lembrete_intervalo_minutos",
     "resend_api_key",
     "email_from_endereco",
     "email_from_nome",
-    "ai_enabled",
-    "ai_provider",
-    "ai_api_key",
-    "ai_model",
-    "ai_timeout_segundos",
-    "ai_cache_ttl_segundos",
 )
 
 
-_CHAVES_HERDADAS_DO_ENV = ("meta_token", "ai_api_key", "resend_api_key")
+_CHAVES_HERDADAS_DO_ENV = ("resend_api_key",)
 
 
 def _valores_padrao_do_env() -> dict:
     return {
-        "meta_token": settings.meta_token,
-        "meta_phone_number_id": settings.meta_phone_number_id,
-        "meta_business_id": settings.meta_business_id,
         "lembrete_antecedencia_horas": settings.lembrete_antecedencia_horas,
         "lembrete_intervalo_minutos": settings.lembrete_intervalo_minutos,
         "resend_api_key": settings.resend_api_key,
         "email_from_endereco": settings.email_from_endereco,
         "email_from_nome": settings.email_from_nome,
-        "ai_enabled": settings.ai_enabled,
-        "ai_provider": settings.ai_provider,
-        "ai_api_key": settings.ai_api_key,
-        "ai_model": settings.ai_model,
-        "ai_timeout_segundos": settings.ai_timeout_segundos,
-        "ai_cache_ttl_segundos": settings.ai_cache_ttl_segundos,
     }
 
 
@@ -62,9 +44,9 @@ def obter_configuracao(db) -> ConfiguracaoSistema:
         db.refresh(config)
         return config
 
-    # Chaves de API vazias no banco herdam o .env: uma chave adicionada ao .env
+    # A chave do Resend vazia no banco herda o .env: uma chave adicionada ao .env
     # depois do primeiro boot passa a valer sem precisar passar pelo painel.
-    # Só vale para chaves porque o painel nunca as apaga (campo em branco = manter);
+    # Só vale para a chave porque o painel nunca a apaga (campo em branco = manter);
     # os demais campos podem ser limpos de propósito e não devem voltar sozinhos.
     alterou = False
     valores_env = _valores_padrao_do_env()
@@ -96,7 +78,7 @@ def _snapshot_do_env() -> SimpleNamespace:
 
 
 def obter_configuracao_isolada() -> SimpleNamespace:
-    """Versão sem sessão externa — para módulos sem uma sessão de request em mãos (meta_client.py).
+    """Versão sem sessão externa — para módulos sem uma sessão de request em mãos (email_client.py).
 
     Abre e fecha a própria sessão a cada chamada (custo desprezível: um SELECT por
     chave primária). Se o banco estiver inacessível, cai para os valores do .env em
@@ -117,8 +99,3 @@ def obter_configuracao_isolada() -> SimpleNamespace:
         return _snapshot_do_env()
     finally:
         db.close()
-
-
-def parse_activation_words(raw: str | None) -> tuple[str, ...]:
-    palavras = [palavra.strip().lower() for palavra in (raw or "").split(",") if palavra.strip()]
-    return tuple(palavras) if palavras else ("oibot",)

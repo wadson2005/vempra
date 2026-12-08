@@ -23,10 +23,10 @@ def gerar_slug(texto: str) -> str:
 
 
 def normalizar_telefone(telefone: str | None) -> str:
-    """Só dígitos, no formato do WhatsApp (DDI + DDD + número).
+    """Só dígitos, no formato internacional (DDI + DDD + número).
 
     Números brasileiros digitados sem o DDI ("(86) 99999-0000") ganham o 55, para o
-    mesmo cliente não virar dois cadastros: um vindo do WhatsApp e outro da página.
+    mesmo cliente não virar dois cadastros: um digitado com DDI e outro sem.
     """
     digitos = re.sub(r"\D", "", telefone or "").lstrip("0")
     if len(digitos) in (10, 11):

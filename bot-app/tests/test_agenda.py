@@ -22,7 +22,6 @@ def _seed_empresa_e_servico(main, models):
             slug="clinica-sorriso-feliz",
             segmento="clinica",
             telefone_whatsapp="5586999999990",
-            evolution_instance_name="clinica-sorriso-feliz",
             horario_abertura="08:00",
             horario_fechamento="18:00",
             intervalo_entre_atendimentos_minutos=15,

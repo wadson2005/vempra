@@ -50,15 +50,10 @@
 
     {{ passo(True, 'Dados do estabelecimento', 'Nome, telefone, endereço e o endereço da sua página.', '/admin/empresas/' ~ empresa.id ~ '/editar', 'Editar') }}
     {{ passo(status.total_servicos_ativos > 0, 'Serviços', (status.total_servicos_ativos ~ ' serviço(s) ativo(s).') if status.total_servicos_ativos else 'Cadastre o que seus clientes podem agendar, com duração e preço.', '/admin/servicos?empresa_id=' ~ empresa.id, 'Configurar serviços') }}
-    {{ passo(True, 'Horários de atendimento', 'Dias da semana, expediente, almoço e folgas. Começa com segunda a sábado, 08:00–18:00.', '/admin/configurar-bot/horarios', 'Configurar horários') }}
+    {{ passo(True, 'Horários de atendimento', 'Dias da semana, expediente, almoço e folgas. Começa com segunda a sábado, 08:00–18:00.', '/admin/configurar/horarios', 'Configurar horários') }}
     {{ passo(status.total_profissionais > 0, 'Profissionais', (status.total_profissionais ~ ' profissional(is): cada um atende um cliente por vez.') if status.total_profissionais else 'Tem mais de uma pessoa atendendo? Cadastre a equipe para aceitar atendimentos ao mesmo tempo.', '/admin/profissionais', 'Configurar equipe', True) }}
-    {{ passo(empresa.lembrete_canal_email, 'Lembretes por e-mail', 'Lembrete automático antes do horário marcado, para quem informou e-mail.', '/admin/configurar-bot/lembretes', 'Configurar', True) }}
+    {{ passo(empresa.lembrete_canal_email, 'Lembretes por e-mail', 'Lembrete automático antes do horário marcado, para quem informou e-mail.', '/admin/configurar/lembretes', 'Configurar', True) }}
 
-    {% if whatsapp_habilitado %}
-    <h2 class="h6 text-uppercase text-secondary mt-4 mb-3">Atendimento pelo WhatsApp</h2>
-    {{ passo(status.whatsapp_conectado, 'Conectar WhatsApp', 'O bot responde no seu número e agenda pela conversa.' if not status.whatsapp_erro else 'Não foi possível confirmar a conexão agora. Tente atualizar a página.', '/admin/empresas/' ~ empresa.id ~ '/conectar', 'Conectar', True) }}
-    {{ passo(status.atendimento_personalizado, 'Mensagens do bot', 'Boas-vindas, fora do horário e atendimento humano.', '/admin/configurar-bot/atendimento', 'Personalizar', True) }}
-    {% endif %}
   </div>
 </div>
 {% endblock %}

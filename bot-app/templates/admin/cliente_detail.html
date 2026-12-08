@@ -12,7 +12,7 @@
   <form method="post" action="/admin/clientes/{{ cliente.id }}/email" class="row g-3 align-items-end">
     <div class="col-12 col-lg-6">
       <label class="form-label fw-semibold" for="campo-email-cliente">E-mail</label>
-      <div class="text-secondary small mb-1">Só é usado se a empresa ativar o lembrete por e-mail — a conversa pelo WhatsApp não coleta isso automaticamente.</div>
+      <div class="text-secondary small mb-1">Usado para confirmações e, se a empresa ativar, para o lembrete por e-mail.</div>
       <input type="email" name="email" id="campo-email-cliente" class="form-control" value="{{ cliente.email or '' }}" placeholder="cliente@exemplo.com" />
     </div>
     <div class="col-12 col-lg-auto">
@@ -26,12 +26,6 @@
     <div class="metric-card">
       <div class="metric-label">Agendamentos</div>
       <div class="metric-value">{{ agendamentos|length }}</div>
-    </div>
-  </div>
-  <div class="col-6 col-xl-4">
-    <div class="metric-card">
-      <div class="metric-label">Solicitações de atendimento</div>
-      <div class="metric-value">{{ solicitacoes|length }}</div>
     </div>
   </div>
   <div class="col-6 col-xl-4">
@@ -78,31 +72,4 @@
   </div>
 </div>
 
-<div class="table-card p-3 p-lg-4">
-  <h2 class="h5 mb-3">Solicitações de atendimento</h2>
-  <div class="table-responsive">
-    <table class="table align-middle mb-0">
-      <thead>
-        <tr>
-          <th>Mensagem</th>
-          <th>Data</th>
-          <th>Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for solicitacao in solicitacoes %}
-        <tr>
-          <td style="max-width: 420px; white-space: normal;">{{ solicitacao.mensagem }}</td>
-          <td>{{ solicitacao.criado_em.strftime('%d/%m/%Y %H:%M') }}</td>
-          <td><span class="badge badge-soft">{{ solicitacao.status }}</span></td>
-        </tr>
-        {% else %}
-        <tr>
-          <td colspan="3" class="text-center text-secondary py-4">Nenhuma solicitação registrada.</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
 {% endblock %}

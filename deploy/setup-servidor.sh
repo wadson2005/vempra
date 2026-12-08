@@ -36,10 +36,6 @@ PUBLIC_BASE_URL=https://$DOMINIO
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=$(openssl rand -base64 18 | tr -d '/+=')
 SESSION_SECRET_KEY=$(openssl rand -hex 32)
-# WhatsApp (Evolution API) e Redis desligados: deixe vazios até existirem.
-REDIS_URL=
-EVOLUTION_API_KEY=
-WEBHOOK_SECRET=
 # E-mail (Resend) opcional: confirmações, lembretes e recuperação de senha.
 RESEND_API_KEY=
 EMAIL_FROM_ENDERECO=

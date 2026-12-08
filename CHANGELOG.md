@@ -4,6 +4,23 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Unreleased]
 
+### Removido: atendimento por WhatsApp, bot e IA
+
+O Vempra passa a ser só agenda online (página de agendamento + painel).
+
+- Removidos o webhook `/webhook`, o fluxo de conversa (`conversa.py`), a integração com a Evolution API e com
+  a Meta Graph API, a camada de IA (`ai/`, OpenAI), a base de conhecimento (`/admin/conhecimento`), a fila de
+  atendimento humano (`/admin/solicitacoes-atendimento`), a conexão por QR code e as mensagens do bot.
+- Removido o Redis: o limite de tentativas de login/cadastro passa a ficar na memória do processo
+  (`core/rate_limit.py`). Dependências `redis` e `openai` saíram de `requirements.txt`.
+- `/admin/configurar-bot` virou `/admin/configurar` ("Minha agenda"), com as sub-telas `horarios` e `lembretes`.
+- O WhatsApp do estabelecimento continua como contato opcional (botão "Fale no WhatsApp" na página de
+  agendamento) e pode ser repetido entre empresas.
+- Dashboard sem os indicadores de conversa (conversas iniciadas, taxa de conversão, solicitações).
+- Banco (PostgreSQL): no boot, `_remover_estruturas_do_whatsapp` apaga as tabelas `solicitacoes_atendimento`,
+  `empresa_conhecimento` e `conversas_iniciadas`, as colunas de bot em `empresas` e `configuracao_sistema` e
+  a constraint única do telefone. `/readyz` responde só `status` e `database`.
+
 ### Vempra em produção (agenda online)
 
 - **Página pública de agendamento** `/agendar/{slug}`: serviço → profissional → dia → horário → dados, só

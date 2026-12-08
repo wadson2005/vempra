@@ -112,17 +112,13 @@
               {{ item('/admin/clientes', 'Clientes', caminho == '/admin/clientes' or caminho.startswith('/admin/clientes/')) }}
               {{ item('/admin/servicos', 'Serviços', caminho.startswith('/admin/servicos')) }}
               {{ item('/admin/profissionais', 'Profissionais', caminho.startswith('/admin/profissionais')) }}
-              {{ item('/admin/configurar-bot', 'Minha agenda', caminho.startswith('/admin/configurar-bot')) }}
+              {{ item('/admin/configurar', 'Minha agenda', caminho.startswith('/admin/configurar')) }}
               {% if is_superadmin %}{{ item('/admin/empresas', 'Empresas', caminho.startswith('/admin/empresas')) }}{% endif %}
               <li class="nav-item dropdown">
                 <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">Mais</a>
                 <ul class="dropdown-menu">
                   <li><a class="dropdown-item" href="/admin/clientes-inativos">Clientes inativos</a></li>
                   <li><a class="dropdown-item" href="/admin/insights">Insights</a></li>
-                  {% if whatsapp_habilitado %}
-                  <li><a class="dropdown-item" href="/admin/solicitacoes-atendimento">Pedidos de atendimento (WhatsApp)</a></li>
-                  <li><a class="dropdown-item" href="/admin/conhecimento">Perguntas frequentes do bot</a></li>
-                  {% endif %}
                   {% if is_superadmin or usuario_papel == 'admin' %}
                   <li><hr class="dropdown-divider" /></li>
                   <li><a class="dropdown-item" href="/admin/usuarios">Usuários do painel</a></li>

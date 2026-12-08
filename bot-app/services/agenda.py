@@ -485,7 +485,7 @@ def agendar_servico(
     profissional_id: int | None = None,
     nome: str | None = None,
     email: str | None = None,
-    origem: str = "whatsapp",
+    origem: str = "painel",
     observacao: str | None = None,
     pelo_painel: bool = False,
 

@@ -3,13 +3,13 @@
 {% set sufixo = ('?empresa_id=' ~ empresa.id) if is_superadmin else '' %}
 <div class="row justify-content-center">
   <div class="col-12 col-lg-8">
-    <a href="/admin/configurar-bot{{ sufixo }}" class="small d-inline-block mb-3">&larr; Voltar para Minha agenda</a>
+    <a href="/admin/configurar{{ sufixo }}" class="small d-inline-block mb-3">&larr; Voltar para Minha agenda</a>
     <div class="panel-card p-3 p-lg-4">
       <div class="mb-4">
         <h1 class="section-title mb-1">Horários de atendimento</h1>
         <p class="text-secondary mb-0">Só aparecem para os clientes os horários dentro do expediente, fora do almoço e das folgas.</p>
       </div>
-      <form method="post" action="/admin/configurar-bot/horarios{{ sufixo }}" class="row g-3">
+      <form method="post" action="/admin/configurar/horarios{{ sufixo }}" class="row g-3">
         <fieldset class="col-12">
           <legend class="form-label fs-6 fw-semibold">Dias de atendimento</legend>
           <div class="d-flex flex-wrap gap-2">
@@ -72,7 +72,7 @@
         </fieldset>
 
         <div class="col-12 d-flex justify-content-end gap-2 pt-2">
-          <a href="/admin/configurar-bot{{ sufixo }}" class="btn btn-outline-secondary">Cancelar</a>
+          <a href="/admin/configurar{{ sufixo }}" class="btn btn-outline-secondary">Cancelar</a>
           <button type="submit" class="btn btn-brand">Salvar horários</button>
         </div>
       </form>
