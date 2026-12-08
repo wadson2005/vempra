@@ -18,8 +18,11 @@ Internet ──HTTPS──> nginx (80/443) ──> 127.0.0.1:8002 uvicorn (syste
 - **Memória**: cerca de 400 MB livres. O serviço tem `MemoryMax=300M` e usa cerca de 90 MB. Isso não comporta
   Evolution API + Redis (ver "Ligar o WhatsApp" abaixo).
 - **Firewall (ufw)**: só SSH, nginx (80/443) e as portas das outras aplicações. A porta 8002 não fica exposta.
-- **Domínio**: enquanto `vempra.wadson.studio` não tiver registro DNS, o endereço é
-  `vempra.177-153-203-15.sslip.io` (serviço que resolve o IP embutido no nome), com certificado Let's Encrypt.
+- **Domínio**: `vempra.wadson.studio` (DNS no name.com). O endereço provisório
+  `vempra.177-153-203-15.sslip.io` continua no mesmo certificado, para links já enviados.
+- **E-mail**: Resend com o domínio `vempra.wadson.studio` verificado (registros DKIM, SPF e DMARC próprios do
+  subdomínio, sem afetar `wadson.studio`). Remetente `nao-responda@vempra.wadson.studio`. A chave fica só em
+  `vempra.env` e é gravada por um script no servidor que não a exibe.
 - Acesso administrativo ao servidor: SSH como `root` com chave.
 
 ## Layout no servidor
