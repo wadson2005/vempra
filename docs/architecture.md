@@ -115,7 +115,7 @@ Requer a variável `PUBLIC_BASE_URL` (URL pública do bot) para montar a URL de 
 
 ## Ativação do bot e configuração guiada
 
-`Empresa.ativo` é o único interruptor que decide se o webhook processa mensagens (`main.py`: `Empresa.filter_by(evolution_instance_name=X, ativo=True)`) — é o mesmo campo que `scripts/pausar.py`/`retomar.py` já alteravam. Empresas nascem com `ativo=False` (tanto em `/admin/empresas/nova` quanto em `/admin/empresas/cadastrar`): **conectar o WhatsApp não liga o atendimento sozinho**, evita um bot respondendo cliente real com zero serviço cadastrado. `Empresa.ativado_em` (nullable) é setado na primeira vez que `ativo` vira `True` e nunca mais é limpo — existe só pra distinguir, na UI, "nunca configurado" (`ativado_em is None`) de "pausado depois de já ter estado no ar" (`ativado_em` setado, `ativo=False`).
+`Empresa.ativo` é o único interruptor que decide se o webhook processa mensagens (`main.py`: `Empresa.filter_by(evolution_instance_name=X, ativo=True)`) — no painel ele aparece como "agenda aberta" e também controla a página pública `/agendar/{slug}`. Empresas nascem com `ativo=False` (tanto em `/admin/empresas/nova` quanto em `/admin/empresas/cadastrar`): **conectar o WhatsApp não liga o atendimento sozinho**, evita um bot respondendo cliente real com zero serviço cadastrado. `Empresa.ativado_em` (nullable) é setado na primeira vez que `ativo` vira `True` e nunca mais é limpo — existe só pra distinguir, na UI, "nunca configurado" (`ativado_em is None`) de "pausado depois de já ter estado no ar" (`ativado_em` setado, `ativo=False`).
 
 `POST /admin/empresas/{id}/ativar` e `/pausar` (`require_papel_admin`, ou seja, admin da própria empresa ou superadmin) são as únicas formas de mudar `ativo` pelo painel além do `/toggle` do superadmin em `/admin/empresas` (que também ficou marcando `ativado_em`).
 
@@ -150,9 +150,8 @@ O passo de serviços reaproveita `/admin/servicos` e `/admin/servicos/novo` dire
 
 Ficam de fora, de propósito:
 
-- `DATABASE_URL` / `REDIS_URL` / `EVOLUTION_*` — bootstrap: o processo precisa delas antes mesmo de conseguir ler qualquer coisa do banco.
+- `DATABASE_URL` / `REDIS_URL` (opcional) / `EVOLUTION_*` (opcional) — bootstrap: o processo precisa delas antes mesmo de conseguir ler qualquer coisa do banco.
 - `ADMIN_USERNAME` / `ADMIN_PASSWORD` / `SESSION_SECRET_KEY` — identidade/sessão do próprio painel.
-- `SEED_EMPRESA_*` — só usados pelo script `scripts/seed.py`.
 
 **Como funciona sem restart:** os valores ficam numa tabela `configuracao_sistema` (linha única). Na primeira leitura, essa tabela é criada copiando os valores do `.env` — depois disso, o banco é a fonte viva e o `.env` vira só o valor inicial. Módulos que antes liam `settings.*` uma única vez no import (`meta_client.py`, `ai/service.py`, `lembretes.py`, o loop de lembretes) passaram a consultar `services/configuracoes.py` a cada chamada/ciclo, então uma mudança salva no painel vale na próxima mensagem ou no próximo ciclo do lembrete.
 
@@ -266,3 +265,25 @@ Pontos ainda em aberto:
 - Criptografia em repouso para segredos guardados no banco (token da Meta, chave de IA, chave do Resend) — hoje ficam em texto puro. Avaliado na auditoria de segurança: não recomendado agora — quem tem acesso ao Postgres já vê todos os dados de clientes de qualquer forma; o item que importa é rotacionar essas chaves se o banco vazar.
 - Validação/renovação automática de token da Meta.
 - `WEBHOOK_SECRET` é um segredo único compartilhado por todas as instâncias da Evolution API, não por empresa — quem o obtém pode forjar mensagem/cancelamento em nome de qualquer empresa (o nome da instância na Evolution API é o próprio slug, previsível). Requer token por empresa; rollout pendente porque instâncias já existentes têm a URL antiga embutida na Evolution API.
+
+
+## Página pública de agendamento e canais opcionais
+
+- `publico.py` serve `/agendar/{slug}` como um assistente em passos guiado só por parâmetros GET
+  (`servico`, `profissional` com `0` = sem preferência, `data`, `horario`). Funciona sem JavaScript e cada passo
+  é um link que pode ser compartilhado. A gravação (`POST`) reaproveita `services.agenda.agendar_servico`, a
+  mesma função do WhatsApp e do painel: as regras de expediente, almoço, folgas e conflito existem num lugar só.
+- **Link de autoatendimento**: `/agendamento/{id}-{hmac}`, com o HMAC derivado de `SESSION_SECRET_KEY`
+  (`core/security.token_gestao_agendamento`). Não precisa de coluna no banco; trocar a chave invalida todos os
+  links. A página responde com `Referrer-Policy: no-referrer` para o token não vazar.
+- **Profissionais**: cada um atende um cliente por vez. Agendamentos antigos sem profissional ocupam
+  capacidade. Sem preferência do cliente, o sistema escolhe o profissional menos ocupado do dia. Uma empresa
+  sem profissionais funciona como agenda única.
+- **Grade de horários**: o passo acompanha a duração do serviço mais o intervalo, limitado entre 15 e 30
+  minutos (`passo_da_grade`).
+- **Canais opcionais**: `settings.whatsapp_habilitado` só é verdadeiro com `EVOLUTION_API_KEY` e
+  `WEBHOOK_SECRET`; desligado, `/webhook` responde 404 e o painel esconde as etapas de WhatsApp. Sem
+  `REDIS_URL`, `core/redis_client.MemoriaLocal` substitui o Redis em memória, o que exige um único worker do
+  uvicorn.
+- **Notificações** (`services/notificacoes.py`): após agendar, remarcar ou cancelar, uma tarefa em segundo
+  plano envia e-mail ao cliente (se informou) e ao estabelecimento, apenas com Resend configurado.
