@@ -30,6 +30,9 @@ _CAMPOS_EDITAVEIS = (
 )
 
 
+_CHAVES_HERDADAS_DO_ENV = ("meta_token", "ai_api_key", "resend_api_key")
+
+
 def _valores_padrao_do_env() -> dict:
     return {
         "meta_token": settings.meta_token,
@@ -55,6 +58,22 @@ def obter_configuracao(db) -> ConfiguracaoSistema:
     if not config:
         config = ConfiguracaoSistema(id=CONFIGURACAO_ID, **_valores_padrao_do_env())
         db.add(config)
+        db.commit()
+        db.refresh(config)
+        return config
+
+    # Chaves de API vazias no banco herdam o .env: uma chave adicionada ao .env
+    # depois do primeiro boot passa a valer sem precisar passar pelo painel.
+    # Só vale para chaves porque o painel nunca as apaga (campo em branco = manter);
+    # os demais campos podem ser limpos de propósito e não devem voltar sozinhos.
+    alterou = False
+    valores_env = _valores_padrao_do_env()
+    for campo in _CHAVES_HERDADAS_DO_ENV:
+        valor_env = valores_env[campo]
+        if valor_env and not getattr(config, campo):
+            setattr(config, campo, valor_env)
+            alterou = True
+    if alterou:
         db.commit()
         db.refresh(config)
     return config
