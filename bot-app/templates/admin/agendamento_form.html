@@ -1,0 +1,98 @@
+{% extends 'admin/base.html' %}
+{% block content %}
+{% set remarcando = agendamento is not none %}
+{% set acao = ('/admin/agendamentos/' ~ agendamento.id ~ '/remarcar') if remarcando else '/admin/agendamentos/novo' %}
+{% set sufixo = ('empresa_id=' ~ empresa.id) if is_superadmin else '' %}
+<div class="row justify-content-center">
+  <div class="col-12 col-xl-8">
+    <a href="/admin/agendamentos?{{ sufixo }}" class="small d-inline-block mb-3">&larr; Voltar para a agenda</a>
+    <div class="panel-card p-3 p-lg-4">
+      <h1 class="section-title mb-1">{{ title }}</h1>
+      {% if remarcando %}
+      <p class="text-secondary">{{ agendamento.cliente_final.nome or agendamento.cliente_final.telefone }} · {{ agendamento.servico.nome }} · hoje marcado para {{ agendamento.data_hora.strftime('%d/%m/%Y às %H:%M') }}</p>
+      {% else %}
+      <p class="text-secondary">Para quem ligou ou chegou no balcão. Os horários seguem as mesmas regras da página: expediente, almoço, folgas e conflitos.</p>
+      {% endif %}
+
+      {# Passo 1: serviço, profissional e dia (GET recarrega os horários livres) #}
+      <form method="get" action="{{ acao }}" class="row g-3 align-items-end mb-4">
+        {% if is_superadmin %}<input type="hidden" name="empresa_id" value="{{ empresa.id }}" />{% endif %}
+        {% if not remarcando %}
+        <div class="col-12 col-md-5">
+          <label class="form-label" for="campo-servico">Serviço</label>
+          <select name="servico_id" id="campo-servico" class="form-select" required>
+            <option value="">Escolha…</option>
+            {% for s in servicos %}<option value="{{ s.id }}" {% if servico and servico.id == s.id %}selected{% endif %}>{{ s.nome }} ({{ s.duracao_minutos }} min)</option>{% endfor %}
+          </select>
+        </div>
+        {% endif %}
+        {% if profissionais %}
+        <div class="col-12 col-md-4">
+          <label class="form-label" for="campo-profissional">Profissional</label>
+          <select name="profissional_id" id="campo-profissional" class="form-select">
+            <option value="">Qualquer um</option>
+            {% for p in profissionais %}<option value="{{ p.id }}" {% if profissional_id == p.id %}selected{% endif %}>{{ p.nome }}</option>{% endfor %}
+          </select>
+        </div>
+        {% endif %}
+        <div class="col-8 col-md-3">
+          <label class="form-label" for="campo-dia">Dia</label>
+          <input type="date" name="data" id="campo-dia" class="form-control" value="{{ dia.isoformat() }}" required />
+        </div>
+        <div class="col-4 col-md-auto">
+          <button type="submit" class="btn btn-outline-secondary w-100">Ver horários</button>
+        </div>
+      </form>
+
+      {% if servico %}
+      {# Passo 2: horário e dados do cliente #}
+      <form method="post" action="{{ acao }}{% if is_superadmin %}?empresa_id={{ empresa.id }}{% endif %}" class="row g-3">
+        <input type="hidden" name="servico_id" value="{{ servico.id }}" />
+        <input type="hidden" name="profissional_id" value="{{ profissional_id or '' }}" />
+        <input type="hidden" name="data" value="{{ dia.isoformat() }}" />
+        <fieldset class="col-12">
+          <legend class="form-label fs-6 fw-semibold">Horários livres em {{ dia.strftime('%d/%m/%Y') }}</legend>
+          {% if horarios %}
+          <div class="d-flex flex-wrap gap-2">
+            {% for h in horarios %}
+            {% set valor = h.inicio_em.strftime('%H:%M') %}
+            <input type="radio" class="btn-check" name="horario" value="{{ valor }}" id="h-{{ loop.index }}" required {% if dados.horario == valor %}checked{% endif %} />
+            <label class="btn btn-outline-primary" for="h-{{ loop.index }}">{{ valor }}</label>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="text-secondary mb-0">Nenhum horário livre neste dia. Escolha outro dia acima.</p>
+          {% endif %}
+        </fieldset>
+        {% if not remarcando %}
+        <div class="col-12 col-md-6">
+          <label class="form-label" for="campo-telefone">Telefone do cliente</label>
+          <input type="tel" name="telefone" id="campo-telefone" class="form-control" required inputmode="tel" placeholder="(86) 99999-0000" value="{{ dados.telefone }}" />
+          <div class="form-text">Se o cliente já existe, o agendamento entra no cadastro dele.</div>
+        </div>
+        <div class="col-12 col-md-6">
+          <label class="form-label" for="campo-nome">Nome do cliente</label>
+          <input type="text" name="nome" id="campo-nome" class="form-control" maxlength="120" value="{{ dados.nome }}" />
+        </div>
+        <div class="col-12 col-md-6">
+          <label class="form-label" for="campo-email">E-mail <span class="text-secondary">(opcional)</span></label>
+          <input type="email" name="email" id="campo-email" class="form-control" value="{{ dados.email }}" />
+        </div>
+        <div class="col-12 col-md-6">
+          <label class="form-label" for="campo-observacao">Observação <span class="text-secondary">(opcional)</span></label>
+          <input type="text" name="observacao" id="campo-observacao" class="form-control" maxlength="500" value="{{ dados.observacao }}" />
+        </div>
+        {% endif %}
+        {% if horarios %}
+        <div class="col-12 d-flex justify-content-end">
+          <button type="submit" class="btn btn-brand">{% if remarcando %}Remarcar{% else %}Agendar{% endif %}</button>
+        </div>
+        {% endif %}
+      </form>
+      {% elif not servicos %}
+      <p class="text-secondary">Cadastre um serviço ativo antes de lançar agendamentos. <a href="/admin/servicos/novo">Novo serviço</a></p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

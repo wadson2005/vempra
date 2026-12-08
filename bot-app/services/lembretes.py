@@ -11,6 +11,7 @@ from integrations.email_client import EmailError, enviar_email
 
 from .agenda import formatar_data_hora
 from .configuracoes import obter_configuracao
+from .notificacoes import link_gestao
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,7 @@ async def _enviar_lembrete_email(db, agendamento: Agendamento) -> bool:
         f"Olá {cliente.nome or 'cliente'}!\n\n"
         f"Passando para lembrar do seu horário de {servico.nome} marcado para "
         f"{formatar_data_hora(agendamento.data_hora)} na {empresa.nome}.\n\n"
-        "Se precisar cancelar ou remarcar, é só responder a mensagem do WhatsApp."
+        f"Se precisar cancelar ou remarcar, use este link:\n{link_gestao(agendamento.id)}"
     )
     assunto = f"Lembrete: {servico.nome} em {formatar_data_hora(agendamento.data_hora)}"
 

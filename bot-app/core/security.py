@@ -21,3 +21,22 @@ def verificar_senha(senha: str, hash_armazenado: str) -> bool:
         return False
     calculado = hashlib.pbkdf2_hmac(_ALGORITMO, senha.encode("utf-8"), bytes.fromhex(salt), _ITERACOES)
     return hmac.compare_digest(calculado.hex(), derivado_hex)
+
+
+def token_gestao_agendamento(agendamento_id: int, chave: str) -> str:
+    """Token do link em que o cliente cancela ou remarca o próprio agendamento.
+
+    Derivado por HMAC do id: não precisa ser guardado (o lembrete por e-mail consegue
+    gerar o mesmo link) e não pode ser adivinhado sem a chave do servidor.
+    """
+    assinatura = hmac.new(chave.encode("utf-8"), f"agendamento:{agendamento_id}".encode(), hashlib.sha256)
+    return f"{agendamento_id}-{assinatura.hexdigest()[:32]}"
+
+
+def id_do_token_gestao(token: str, chave: str) -> int | None:
+    """Id do agendamento se o token for válido; None caso contrário."""
+    id_texto, _, _ = (token or "").partition("-")
+    if not id_texto.isdigit() or len(token) > 64:
+        return None
+    esperado = token_gestao_agendamento(int(id_texto), chave)
+    return int(id_texto) if hmac.compare_digest(esperado, token) else None

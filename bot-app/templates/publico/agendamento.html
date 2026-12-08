@@ -1,0 +1,94 @@
+{% extends 'publico/base.html' %}
+{% set base = '/agendamento/' ~ token %}
+{% block content %}
+
+{% if novo %}
+<div class="alert alert-success" role="status">
+  <div class="fw-bold">Agendamento confirmado!</div>
+  Guarde este link: por ele você pode remarcar ou cancelar quando quiser.
+</div>
+{% elif mensagem == 'cancelado' %}
+<div class="alert alert-secondary" role="status">Seu agendamento foi cancelado.</div>
+{% elif mensagem == 'remarcado' %}
+<div class="alert alert-success" role="status">Pronto! Seu agendamento foi remarcado.</div>
+{% endif %}
+
+<h1 class="h4 fw-bold mb-3">Seu agendamento</h1>
+<div class="vp-card p-3 p-md-4 mb-3">
+  <dl class="vp-summary row mb-0">
+    <dt class="col-4">Serviço</dt><dd class="col-8">{{ agendamento.servico.nome }}</dd>
+    <dt class="col-4">Quando</dt><dd class="col-8">{{ data_por_extenso(agendamento.data_hora.date()) }}, às {{ agendamento.data_hora.strftime('%H:%M') }}</dd>
+    {% if agendamento.profissional %}<dt class="col-4">Profissional</dt><dd class="col-8">{{ agendamento.profissional.nome }}</dd>{% endif %}
+    {% if empresa.endereco %}<dt class="col-4">Onde</dt><dd class="col-8">{{ empresa.endereco }}</dd>{% endif %}
+    <dt class="col-4">Situação</dt>
+    <dd class="col-8 mb-0">
+      {% if agendamento.status == 'cancelado' %}<span class="badge text-bg-secondary">Cancelado</span>
+      {% elif agendamento.status == 'concluido' %}<span class="badge text-bg-success">Concluído</span>
+      {% elif agendamento.status == 'confirmado' %}<span class="badge text-bg-success">Confirmado</span>
+      {% else %}<span class="badge text-bg-primary">Agendado</span>{% endif %}
+    </dd>
+  </dl>
+</div>
+
+{% if remarcar %}
+<section aria-labelledby="titulo-remarcar" class="mb-4">
+  <h2 id="titulo-remarcar" class="h5 fw-bold mb-3">Escolha o novo horário</h2>
+  {% if aviso %}<div class="alert alert-warning" role="alert">{{ aviso }}</div>{% endif %}
+  {% if agenda_fechada %}
+  <p class="vp-muted">A agenda online está fechada no momento. Para remarcar, fale com o estabelecimento.</p>
+  {% else %}
+  <nav aria-label="Dias disponíveis" class="vp-days mb-4">
+    {% for d in dias %}
+    {% if d.aberto %}
+    <a class="vp-option vp-day" href="{{ base }}/remarcar?{{ qs(data=d.data.isoformat()) }}#horarios" {% if dia == d.data %}aria-current="true"{% endif %} aria-label="{{ data_por_extenso(d.data) }}">
+      <span class="vp-day-week d-block">{{ d.semana }}</span><span class="fw-semibold">{{ d.rotulo }}</span>
+    </a>
+    {% else %}
+    <span class="vp-option vp-day disabled" aria-hidden="true"><span class="vp-day-week d-block">{{ d.semana }}</span>{{ d.rotulo }}</span>
+    {% endif %}
+    {% endfor %}
+  </nav>
+  {% if inicio %}
+  <form method="post" action="{{ base }}/remarcar" class="vp-card p-3">
+    <input type="hidden" name="data" value="{{ inicio.date().isoformat() }}" />
+    <input type="hidden" name="horario" value="{{ inicio.strftime('%H:%M') }}" />
+    <p class="mb-3">Remarcar para <strong>{{ data_por_extenso(inicio.date()) }}, às {{ inicio.strftime('%H:%M') }}</strong>?</p>
+    <button type="submit" class="btn btn-brand">Confirmar novo horário</button>
+    <a href="{{ base }}/remarcar?{{ qs(data=inicio.date().isoformat()) }}" class="btn btn-link">Escolher outro</a>
+  </form>
+  {% elif dia %}
+  <div id="horarios">
+    <h3 class="h6 fw-bold">Horários em {{ data_por_extenso(dia) }}</h3>
+    {% if horarios %}
+    <div class="vp-slots">
+      {% for h in horarios %}
+      <a class="vp-option vp-slot" href="{{ base }}/remarcar?{{ qs(data=dia.isoformat(), horario=h.inicio_em.strftime('%H:%M')) }}">{{ h.inicio_em.strftime('%H:%M') }}</a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="vp-muted">Não há horários livres neste dia.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% endif %}
+  <p class="mt-3"><a href="{{ base }}">Voltar sem remarcar</a></p>
+</section>
+
+{% elif pode_alterar %}
+<div class="d-grid d-sm-flex gap-2 mb-4">
+  <a href="{{ base }}/remarcar" class="btn btn-brand">Remarcar</a>
+  <details class="flex-grow-1">
+    <summary class="btn btn-outline-danger w-100">Cancelar agendamento</summary>
+    <form method="post" action="{{ base }}/cancelar" class="vp-card p-3 mt-2">
+      <p class="mb-2">Tem certeza? O horário fica livre para outra pessoa.</p>
+      <button type="submit" class="btn btn-danger">Sim, cancelar</button>
+    </form>
+  </details>
+</div>
+{% endif %}
+
+<p class="small vp-muted mb-1"><a href="/agendar/{{ empresa.slug }}">Fazer outro agendamento</a></p>
+{% if empresa.telefone_whatsapp %}
+<p class="small vp-muted mb-0">Dúvidas? <a href="https://wa.me/{{ empresa.telefone_whatsapp }}" rel="noopener noreferrer">Fale com {{ empresa.nome }} no WhatsApp</a>.</p>
+{% endif %}
+{% endblock %}

@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import relationship
 
 from .database import Base
@@ -60,7 +60,7 @@ class Servico(Base):
     __tablename__ = "servicos"
 
     id = Column(Integer, primary_key=True)
-    empresa_id = Column(Integer, ForeignKey("empresas.id"), nullable=False)
+    empresa_id = Column(Integer, ForeignKey("empresas.id"), nullable=False, index=True)
     nome = Column(String, nullable=False)
     descricao = Column(String)
     duracao_minutos = Column(Integer, default=30)
@@ -72,8 +72,25 @@ class Servico(Base):
     empresa = relationship("Empresa", back_populates="servicos")
 
 
+class Profissional(Base):
+    """Quem realiza o atendimento. Cada profissional atende um cliente por vez; uma
+    empresa sem profissionais cadastrados funciona como uma agenda única."""
+
+    __tablename__ = "profissionais"
+
+    id = Column(Integer, primary_key=True)
+    empresa_id = Column(Integer, ForeignKey("empresas.id"), nullable=False, index=True)
+    nome = Column(String, nullable=False)
+    ativo = Column(Boolean, default=True)
+    criado_em = Column(DateTime, default=agora_utc)
+    excluido_em = Column(DateTime)
+
+    empresa = relationship("Empresa")
+
+
 class ClienteFinal(Base):
     __tablename__ = "clientes_finais"
+    __table_args__ = (Index("ix_clientes_finais_empresa_telefone", "empresa_id", "telefone"),)
 
     id = Column(Integer, primary_key=True)
     empresa_id = Column(Integer, ForeignKey("empresas.id"), nullable=False)
@@ -119,13 +136,18 @@ class SolicitacaoAtendimento(Base):
     cliente = relationship("ClienteFinal", back_populates="solicitacoes_atendimento")
 
 
+ORIGENS_AGENDAMENTO = {"whatsapp": "WhatsApp", "online": "Página de agendamento", "painel": "Painel"}
+
+
 class Agendamento(Base):
     __tablename__ = "agendamentos"
+    __table_args__ = (Index("ix_agendamentos_empresa_data_hora", "empresa_id", "data_hora"),)
 
     id = Column(Integer, primary_key=True)
     empresa_id = Column(Integer, ForeignKey("empresas.id"), nullable=False)
     cliente_final_id = Column(Integer, ForeignKey("clientes_finais.id"), nullable=False)
     servico_id = Column(Integer, ForeignKey("servicos.id"), nullable=False)
+    profissional_id = Column(Integer, ForeignKey("profissionais.id"), nullable=True)
     data_hora = Column(DateTime, nullable=False)
     fim_em = Column(DateTime)
     duracao_minutos = Column(Integer, default=30)
@@ -133,9 +155,13 @@ class Agendamento(Base):
     cancelado_em = Column(DateTime)
     motivo_cancelamento = Column(String)
     lembrete_email_enviado_em = Column(DateTime)
+    origem = Column(String, default="whatsapp")
+    observacao = Column(String)
+    criado_em = Column(DateTime, default=agora_utc)
 
     empresa = relationship("Empresa", back_populates="agendamentos")
     servico = relationship("Servico")
+    profissional = relationship("Profissional")
     cliente_final = relationship("ClienteFinal")
 
 

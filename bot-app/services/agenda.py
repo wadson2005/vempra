@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 
 from sqlalchemy.orm import joinedload
 
-from core.models import Agendamento, ClienteFinal, Empresa, Servico
+from core.models import Agendamento, ClienteFinal, Empresa, Profissional, Servico
 from core.tempo import agora_local, agora_utc
 
 DEFAULT_HORARIO_ABERTURA = time(8, 0)
@@ -47,6 +47,12 @@ class ValidacaoAgendamento:
     ok: bool
     mensagem: str
     sugestoes: list[SlotDisponivel] = field(default_factory=list)
+    # Profissional que vai atender (escolhido pelo cliente ou o mais livre do dia); None = agenda única.
+    profissional_id: int | None = None
+
+
+# Marcador de "manter o profissional atual" em reagendar_agendamento.
+MANTER_PROFISSIONAL = object()
 
 
 def _primeiro_texto(valor, padrao: str) -> str:
@@ -193,6 +199,7 @@ def _agendamentos_em_janela(db, empresa_id: int, inicio: datetime, fim: datetime
             Agendamento.empresa_id == empresa_id,
             Agendamento.status != "cancelado",
             Agendamento.data_hora < fim,
+            Agendamento.data_hora >= inicio,
         )
     )
     if ignorar_agendamento_id:
@@ -200,18 +207,69 @@ def _agendamentos_em_janela(db, empresa_id: int, inicio: datetime, fim: datetime
     return query.all()
 
 
-def _slot_disponivel(
+def passo_da_grade(duracao_minutos: int, buffer_minutos: int) -> int:
+    """De quanto em quanto tempo os horários são oferecidos.
+
+    Acompanha a duração do serviço mais o intervalo (um corte de 30 min vira
+    08:00, 08:30, 09:00...), limitado entre 15 e 30 minutos: nem uma lista de
+    horários de 5 em 5 minutos, nem buracos grandes para serviços longos.
+    """
+    return max(15, min(30, duracao_minutos + buffer_minutos))
+
+
+def profissionais_ativos(db, empresa_id: int) -> list[Profissional]:
+    return (
+        db.query(Profissional)
+        .filter(
+            Profissional.empresa_id == empresa_id,
+            Profissional.ativo.is_(True),
+            Profissional.excluido_em.is_(None),
+        )
+        .order_by(Profissional.nome.asc(), Profissional.id.asc())
+        .all()
+    )
+
+
+def _profissionais_livres(
     inicio: datetime,
     fim: datetime,
     agendamentos: list[Agendamento],
     buffer_minutos: int,
-    servico: Servico,
-) -> bool:
-    for agendamento in agendamentos:
-        bloqueio_inicio, bloqueio_fim = _intervalo_agendamento(agendamento, agendamento.servico)
-        if _conflicta(inicio, fim, bloqueio_inicio, bloqueio_fim, buffer_minutos):
-            return False
-    return True
+    profissionais: list[Profissional],
+    profissional_id: int | None = None,
+) -> list[int | None]:
+    """Quem pode atender no intervalo. `[None]` = agenda única livre; `[]` = ninguém.
+
+    Sem profissionais cadastrados, a empresa é uma agenda única (um atendimento por
+    vez). Com profissionais, cada um atende um cliente por vez; agendamentos antigos
+    sem profissional ocupam "alguém" e reduzem a capacidade do horário.
+    """
+    conflitantes = [
+        agendamento
+        for agendamento in agendamentos
+        if _conflicta(inicio, fim, *_intervalo_agendamento(agendamento, agendamento.servico), buffer_minutos)
+    ]
+    if not profissionais:
+        return [] if conflitantes else [None]
+
+    ocupados = {agendamento.profissional_id for agendamento in conflitantes if agendamento.profissional_id}
+    sem_profissional = sum(1 for agendamento in conflitantes if agendamento.profissional_id is None)
+    livres = [profissional.id for profissional in profissionais if profissional.id not in ocupados]
+    if len(livres) <= sem_profissional:
+        return []
+    if profissional_id is not None:
+        return [profissional_id] if profissional_id in livres else []
+    return livres
+
+
+def _escolher_profissional(livres: list[int | None], agendamentos: list[Agendamento], dia: date) -> int | None:
+    """Sem preferência do cliente, distribui: quem tem menos atendimentos no dia."""
+    if livres == [None]:
+        return None
+    carga = {
+        pid: sum(1 for a in agendamentos if a.profissional_id == pid and a.data_hora.date() == dia) for pid in livres
+    }
+    return min(livres, key=lambda pid: (carga[pid], livres.index(pid)))
 
 
 def obter_slots_disponiveis(
@@ -223,14 +281,17 @@ def obter_slots_disponiveis(
     dias_busca: int = LOOKAHEAD_PADRAO_DIAS,
     limite: int = 12,
     ignorar_agendamento_id: int | None = None,
+    profissional_id: int | None = None,
 ) -> list[SlotDisponivel]:
     abertura = horario_abertura(empresa)
     fechamento = horario_fechamento(empresa)
     buffer_minutos = intervalo_entre_atendimentos(empresa)
-    passo = timedelta(minutes=max(buffer_minutos, 5))
     duracao = timedelta(minutes=duracao_servico(servico))
-    inicio_base = inicio_busca or _agora(empresa)
+    passo = timedelta(minutes=passo_da_grade(duracao_servico(servico), buffer_minutos))
+    agora = _agora(empresa)
+    inicio_base = max(inicio_busca or agora, agora)
     periodo_faixa = _faixa_periodo(periodo)
+    profissionais = profissionais_ativos(db, empresa.id)
     agendamentos = _agendamentos_em_janela(
         db,
         empresa.id,
@@ -265,7 +326,7 @@ def obter_slots_disponiveis(
                 cursor += passo
                 continue
 
-            if _slot_disponivel(cursor, fim_slot, agendamentos, buffer_minutos, servico):
+            if _profissionais_livres(cursor, fim_slot, agendamentos, buffer_minutos, profissionais, profissional_id):
                 slots.append(SlotDisponivel(cursor, fim_slot))
                 if len(slots) >= limite:
                     return slots
@@ -281,18 +342,38 @@ def validar_agendamento(
     servico: Servico,
     inicio_em: datetime,
     ignorar_agendamento_id: int | None = None,
+    profissional_id: int | None = None,
+    pelo_painel: bool = False,
 ) -> ValidacaoAgendamento:
-    if not empresa.ativo:
-        return ValidacaoAgendamento(False, "Esta empresa está inativa no momento.")
+    """Confere se o horário pode ser agendado e decide quem atende.
 
-    if not servico.ativo:
+    `pelo_painel=True` (equipe lançando um agendamento) dispensa só a exigência de
+    agenda aberta (`Empresa.ativo`); expediente, almoço, folgas e conflitos continuam valendo.
+    """
+
+    def sugestoes(a_partir_de: datetime) -> list[SlotDisponivel]:
+        return obter_slots_disponiveis(
+            db,
+            empresa,
+            servico,
+            inicio_busca=a_partir_de,
+            ignorar_agendamento_id=ignorar_agendamento_id,
+            profissional_id=profissional_id,
+        )
+
+    if not empresa.ativo and not pelo_painel:
+        return ValidacaoAgendamento(False, "Esta empresa não está recebendo agendamentos no momento.")
+
+    if servico.empresa_id != empresa.id or not servico.ativo or servico.excluido_em is not None:
         return ValidacaoAgendamento(False, "Este serviço está indisponível no momento.")
+
+    profissionais = profissionais_ativos(db, empresa.id)
+    if profissional_id is not None and profissional_id not in {p.id for p in profissionais}:
+        return ValidacaoAgendamento(False, "Este profissional não está disponível. Escolha outro.")
 
     if not _data_disponivel(empresa, inicio_em.date()):
         return ValidacaoAgendamento(
-            False,
-            "Este dia está indisponível para atendimento. Escolha outra data.",
-            obter_slots_disponiveis(db, empresa, servico, inicio_busca=inicio_em, ignorar_agendamento_id=ignorar_agendamento_id),
+            False, "Este dia está indisponível para atendimento. Escolha outra data.", sugestoes(inicio_em)
         )
 
     abertura = horario_abertura(empresa)
@@ -304,18 +385,17 @@ def validar_agendamento(
     fim_em = inicio_em + duracao
 
     if inicio_em < _agora(empresa):
-        return ValidacaoAgendamento(
-            False,
-            "Esse horário já passou. Escolha um horário futuro.",
-            obter_slots_disponiveis(db, empresa, servico, inicio_busca=_agora(empresa), ignorar_agendamento_id=ignorar_agendamento_id),
-        )
+        return ValidacaoAgendamento(False, "Esse horário já passou. Escolha um horário futuro.", sugestoes(_agora(empresa)))
 
     if inicio_em < inicio_dia or fim_em > fim_dia:
         return ValidacaoAgendamento(
             False,
             f"Fora do horário de funcionamento. Atendemos entre {abertura.strftime('%H:%M')} e {fechamento.strftime('%H:%M')}",
-            obter_slots_disponiveis(db, empresa, servico, inicio_busca=inicio_em, ignorar_agendamento_id=ignorar_agendamento_id),
+            sugestoes(inicio_em),
         )
+
+    if _cruza_almoco(inicio_em, fim_em, empresa):
+        return ValidacaoAgendamento(False, "Esse horário cai no intervalo de almoço. Escolha outro horário.", sugestoes(inicio_em))
 
     agendamentos = _agendamentos_em_janela(
         db,
@@ -324,16 +404,12 @@ def validar_agendamento(
         fim_em + timedelta(days=1),
         ignorar_agendamento_id=ignorar_agendamento_id,
     )
-    for agendamento in agendamentos:
-        bloqueio_inicio, bloqueio_fim = _intervalo_agendamento(agendamento, agendamento.servico)
-        if _conflicta(inicio_em, fim_em, bloqueio_inicio, bloqueio_fim, buffer_minutos):
-            return ValidacaoAgendamento(
-                False,
-                "Esse horário já está ocupado. Escolha outro horário.",
-                obter_slots_disponiveis(db, empresa, servico, inicio_busca=inicio_em, ignorar_agendamento_id=ignorar_agendamento_id),
-            )
+    livres = _profissionais_livres(inicio_em, fim_em, agendamentos, buffer_minutos, profissionais, profissional_id)
+    if not livres:
+        return ValidacaoAgendamento(False, "Esse horário já está ocupado. Escolha outro horário.", sugestoes(inicio_em))
 
-    return ValidacaoAgendamento(True, "Horário disponível.")
+    escolhido = _escolher_profissional(livres, agendamentos, inicio_em.date())
+    return ValidacaoAgendamento(True, "Horário disponível.", profissional_id=escolhido)
 
 
 def parsear_data_hora_texto(texto: str, base: datetime | None = None) -> datetime | None:
@@ -405,13 +481,23 @@ def agendar_servico(
     servico: Servico,
     numero: str,
     inicio_em: datetime,
+    *,
+    profissional_id: int | None = None,
+    nome: str | None = None,
+    email: str | None = None,
+    origem: str = "whatsapp",
+    observacao: str | None = None,
+    pelo_painel: bool = False,
+
 ) -> tuple[Agendamento | None, ValidacaoAgendamento]:
-    validacao = validar_agendamento(db, empresa, servico, inicio_em)
+    """Valida e grava o agendamento, criando o cliente pelo telefone se for novo."""
+    argumentos = {"profissional_id": profissional_id, "pelo_painel": pelo_painel}
+    validacao = validar_agendamento(db, empresa, servico, inicio_em, **argumentos)
     if not validacao.ok:
         return None, validacao
 
     _travar_empresa_para_escrita(db, empresa)
-    validacao = validar_agendamento(db, empresa, servico, inicio_em)
+    validacao = validar_agendamento(db, empresa, servico, inicio_em, **argumentos)
     if not validacao.ok:
         db.rollback()
         return None, validacao
@@ -421,17 +507,24 @@ def agendar_servico(
     if not cliente:
         cliente = ClienteFinal(empresa_id=empresa.id, telefone=numero_limpo)
         db.add(cliente)
-        db.flush()
+    if nome:
+        cliente.nome = nome
+    if email:
+        cliente.email = email
+    db.flush()
 
     duracao = duracao_servico(servico)
     agendamento = Agendamento(
         empresa_id=empresa.id,
         cliente_final_id=cliente.id,
         servico_id=servico.id,
+        profissional_id=validacao.profissional_id,
         data_hora=inicio_em,
         fim_em=inicio_em + timedelta(minutes=duracao),
         duracao_minutos=duracao,
         status="agendado",
+        origem=origem,
+        observacao=observacao,
     )
     db.add(agendamento)
     db.commit()
@@ -444,14 +537,26 @@ def reagendar_agendamento(
     empresa: Empresa,
     agendamento: Agendamento,
     inicio_em: datetime,
+    profissional_id=MANTER_PROFISSIONAL,
+    pelo_painel: bool = False,
 ) -> tuple[Agendamento | None, ValidacaoAgendamento]:
+    """Move o agendamento. Por padrão mantém o mesmo profissional (se ainda ativo)."""
     servico = agendamento.servico
-    validacao = validar_agendamento(db, empresa, servico, inicio_em, ignorar_agendamento_id=agendamento.id)
+    if profissional_id is MANTER_PROFISSIONAL:
+        ativos = {p.id for p in profissionais_ativos(db, empresa.id)}
+        profissional_id = agendamento.profissional_id if agendamento.profissional_id in ativos else None
+
+    argumentos = {
+        "ignorar_agendamento_id": agendamento.id,
+        "profissional_id": profissional_id,
+        "pelo_painel": pelo_painel,
+    }
+    validacao = validar_agendamento(db, empresa, servico, inicio_em, **argumentos)
     if not validacao.ok:
         return None, validacao
 
     _travar_empresa_para_escrita(db, empresa)
-    validacao = validar_agendamento(db, empresa, servico, inicio_em, ignorar_agendamento_id=agendamento.id)
+    validacao = validar_agendamento(db, empresa, servico, inicio_em, **argumentos)
     if not validacao.ok:
         db.rollback()
         return None, validacao
@@ -460,7 +565,10 @@ def reagendar_agendamento(
     agendamento.data_hora = inicio_em
     agendamento.fim_em = inicio_em + timedelta(minutes=duracao)
     agendamento.duracao_minutos = duracao
+    agendamento.profissional_id = validacao.profissional_id
     agendamento.status = "agendado"
+    agendamento.cancelado_em = None
+    agendamento.motivo_cancelamento = None
     agendamento.lembrete_email_enviado_em = None
     db.commit()
     db.refresh(agendamento)
@@ -474,3 +582,7 @@ def cancelar_agendamento(db, agendamento: Agendamento, motivo: str | None = None
     db.commit()
     db.refresh(agendamento)
     return agendamento
+
+def dia_aberto(empresa: Empresa, dia: date) -> bool:
+    """O estabelecimento atende nesse dia (dia da semana de funcionamento e sem folga marcada)."""
+    return _data_disponivel(empresa, dia)

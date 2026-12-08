@@ -27,6 +27,8 @@ WEBHOOK_SECRET = BOOTSTRAP_ENV["WEBHOOK_SECRET"]
 APP_MODULES = [
     "main",
     "admin",
+    "publico",
+    "scripts.seed",
     "conversa",
     "core",
     "core.config",
@@ -45,6 +47,7 @@ APP_MODULES = [
     "services.conhecimento",
     "services.lembretes",
     "services.metricas",
+    "services.notificacoes",
     "services.texto_utils",
     "services.usuarios",
     "integrations",

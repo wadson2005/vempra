@@ -1,71 +1,113 @@
 {% extends 'admin/base.html' %}
 {% block content %}
+{% set sufixo_empresa = ('empresa_id=' ~ selected_empresa_id) if selected_empresa_id else '' %}
 <div class="d-flex flex-column flex-lg-row justify-content-between align-items-start align-items-lg-center gap-3 mb-4">
   <div>
-    <h1 class="section-title mb-1">Agendamentos</h1>
-    <p class="text-secondary mb-0">Consulte os agendamentos gravados pelo bot.</p>
+    <h1 class="section-title mb-1">Agenda</h1>
+    <p class="text-secondary mb-0">Agendamentos feitos pela página, pelo WhatsApp ou lançados pela equipe.</p>
   </div>
+  {% if empresa %}
+  <a class="btn btn-brand" href="/admin/agendamentos/novo?{{ sufixo_empresa }}">Novo agendamento</a>
+  {% endif %}
 </div>
 
-<div class="panel-card p-3 p-lg-4 mb-4">
-  <form method="get" action="/admin/agendamentos" class="row g-3 align-items-end">
-    <div class="col-12 col-lg-5">
-      <label class="form-label">Empresa</label>
-      <select name="empresa_id" class="form-select">
+<nav class="mb-3" aria-label="Período">
+  <div class="btn-group flex-wrap" role="group">
+    {% for chave, rotulo in periodos.items() %}
+    <a href="/admin/agendamentos?periodo={{ chave }}&{{ sufixo_empresa }}" class="btn btn-sm {% if selected_periodo == chave and not selected_data %}btn-brand{% else %}btn-outline-secondary{% endif %}" {% if selected_periodo == chave and not selected_data %}aria-current="page"{% endif %}>{{ rotulo }}</a>
+    {% endfor %}
+  </div>
+</nav>
+
+<details class="panel-card p-3 mb-4" {% if selected_data or selected_status or selected_servico_id or selected_profissional_id or (is_superadmin and not selected_empresa_id) %}open{% endif %}>
+  <summary class="fw-semibold">Filtros</summary>
+  <form method="get" action="/admin/agendamentos" class="row g-3 align-items-end mt-1">
+    <input type="hidden" name="periodo" value="{{ selected_periodo }}" />
+    {% if is_superadmin %}
+    <div class="col-12 col-lg-3">
+      <label class="form-label" for="filtro-empresa">Empresa</label>
+      <select name="empresa_id" id="filtro-empresa" class="form-select">
         <option value="">Todas</option>
-        {% for empresa in empresas %}
-        <option value="{{ empresa.id }}" {% if selected_empresa_id == empresa.id %}selected{% endif %}>{{ empresa.nome }}</option>
+        {% for e in empresas %}<option value="{{ e.id }}" {% if selected_empresa_id == e.id %}selected{% endif %}>{{ e.nome }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <div class="col-6 col-lg-2">
+      <label class="form-label" for="filtro-data">Dia</label>
+      <input type="date" name="data" id="filtro-data" class="form-control" value="{{ selected_data }}" />
+    </div>
+    <div class="col-6 col-lg-2">
+      <label class="form-label" for="filtro-status">Situação</label>
+      <select name="status" id="filtro-status" class="form-select">
+        <option value="">Todas</option>
+        {% for valor in ['agendado', 'confirmado', 'concluido', 'cancelado'] %}
+        <option value="{{ valor }}" {% if selected_status == valor %}selected{% endif %}>{{ status_rotulo(valor) }}</option>
         {% endfor %}
       </select>
     </div>
-    <div class="col-12 col-lg-4">
-      <label class="form-label">Status</label>
-      <select name="status" class="form-select">
-        <option value="" {% if not selected_status %}selected{% endif %}>Todos</option>
-        <option value="pendente" {% if selected_status == 'pendente' %}selected{% endif %}>Pendente</option>
-        <option value="confirmado" {% if selected_status == 'confirmado' %}selected{% endif %}>Confirmado</option>
-        <option value="cancelado" {% if selected_status == 'cancelado' %}selected{% endif %}>Cancelado</option>
-        <option value="realizado" {% if selected_status == 'realizado' %}selected{% endif %}>Realizado</option>
+    <div class="col-6 col-lg-2">
+      <label class="form-label" for="filtro-servico">Serviço</label>
+      <select name="servico_id" id="filtro-servico" class="form-select">
+        <option value="">Todos</option>
+        {% for s in servicos %}<option value="{{ s.id }}" {% if selected_servico_id == s.id %}selected{% endif %}>{{ s.nome }}</option>{% endfor %}
       </select>
     </div>
-    <div class="col-12 col-lg-3 d-flex gap-2">
-      <button class="btn btn-outline-secondary w-100" type="submit">Filtrar</button>
-      <a class="btn btn-outline-dark w-100" href="/admin/agendamentos">Limpar</a>
+    {% if profissionais %}
+    <div class="col-6 col-lg-2">
+      <label class="form-label" for="filtro-profissional">Profissional</label>
+      <select name="profissional_id" id="filtro-profissional" class="form-select">
+        <option value="">Todos</option>
+        {% for p in profissionais %}<option value="{{ p.id }}" {% if selected_profissional_id == p.id %}selected{% endif %}>{{ p.nome }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <div class="col-12 col-lg-auto d-flex gap-2">
+      <button class="btn btn-outline-secondary" type="submit">Filtrar</button>
+      <a class="btn btn-link" href="/admin/agendamentos?{{ sufixo_empresa }}">Limpar</a>
     </div>
   </form>
-</div>
+</details>
 
-<div class="table-card p-3 p-lg-4">
-  <div class="table-responsive">
-    <table class="table align-middle mb-0">
-      <thead>
-        <tr>
-          <th>Empresa</th>
-          <th>Cliente</th>
-          <th>Serviço</th>
-          <th>Data</th>
-          <th>Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for agendamento in agendamentos %}
-        <tr>
-          <td>{{ agendamento.empresa_nome }}</td>
-          <td>
-            <a class="fw-semibold text-decoration-none" href="/admin/clientes/{{ agendamento.cliente_final_id }}">{{ agendamento.cliente_nome or 'Sem nome' }}</a>
-            <div class="text-secondary small">{{ agendamento.cliente_telefone }}</div>
-          </td>
-          <td>{{ agendamento.servico_nome }}</td>
-          <td>{{ agendamento.data_hora.strftime('%d/%m/%Y %H:%M') }}</td>
-          <td><span class="badge text-bg-light border">{{ agendamento.status }}</span></td>
-        </tr>
-        {% else %}
-        <tr>
-          <td colspan="5" class="text-center text-secondary py-4">Nenhum agendamento encontrado.</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+{% set ns = namespace(dia=None) %}
+<div class="table-card p-2 p-lg-3">
+  {% for a in agendamentos %}
+  {% if a.data_hora.date() != ns.dia %}
+  {% set ns.dia = a.data_hora.date() %}
+  <h2 class="h6 fw-bold text-secondary text-uppercase px-2 pt-3 pb-1 mb-0">{{ a.data_hora.strftime('%d/%m/%Y') }}</h2>
+  {% endif %}
+  <div class="d-flex flex-column flex-md-row gap-2 gap-md-3 align-items-md-center border-bottom px-2 py-3 {% if a.status == 'cancelado' %}opacity-50{% endif %}">
+    <div class="fw-bold fs-5" style="min-width: 4rem">{{ a.data_hora.strftime('%H:%M') }}</div>
+    <div class="flex-grow-1">
+      <div>
+        <a class="fw-semibold text-decoration-none" href="/admin/clientes/{{ a.cliente_final_id }}">{{ a.cliente_nome or 'Sem nome' }}</a>
+        <span class="text-secondary small ms-1">{{ a.cliente_telefone }}</span>
+      </div>
+      <div class="small">
+        {{ a.servico_nome }}{% if a.profissional_nome %} · com {{ a.profissional_nome }}{% endif %}
+        {% if is_superadmin %} · {{ a.empresa_nome }}{% endif %}
+        <span class="badge text-bg-light border ms-1">{{ a.origem }}</span>
+      </div>
+      {% if a.observacao %}<div class="small text-secondary fst-italic">“{{ a.observacao }}”</div>{% endif %}
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <span class="badge {% if a.status == 'cancelado' %}text-bg-secondary{% elif a.status == 'concluido' %}text-bg-success{% elif a.status == 'confirmado' %}text-bg-primary{% else %}text-bg-info{% endif %}">{{ status_rotulo(a.status) }}</span>
+      <form method="post" action="/admin/agendamentos/{{ a.id }}/status" class="d-flex gap-1">
+        <input type="hidden" name="voltar" value="{{ request.url.path }}?{{ request.url.query }}" />
+        <label class="visually-hidden" for="status-{{ a.id }}">Mudar situação</label>
+        <select name="status" id="status-{{ a.id }}" class="form-select form-select-sm" style="width: auto">
+          {% for valor in ['agendado', 'confirmado', 'concluido', 'cancelado'] %}
+          <option value="{{ valor }}" {% if a.status == valor %}selected{% endif %}>{{ status_rotulo(valor) }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-sm btn-outline-secondary">Salvar</button>
+      </form>
+      {% if a.futuro and a.status != 'concluido' %}
+      <a href="/admin/agendamentos/{{ a.id }}/remarcar" class="btn btn-sm btn-outline-primary">Remarcar</a>
+      {% endif %}
+    </div>
   </div>
+  {% else %}
+  <p class="text-center text-secondary py-4 mb-0">Nenhum agendamento {% if selected_periodo == 'hoje' %}para hoje{% elif selected_periodo == 'proximos' %}marcado daqui pra frente{% else %}encontrado{% endif %}.</p>
+  {% endfor %}
 </div>
 {% endblock %}

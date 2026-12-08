@@ -80,9 +80,9 @@ def test_agendar_servico_rejeita_conflito_criado_entre_validacao_e_trava(monkeyp
         db.add(cliente_concorrente)
         db.flush()
 
-        def validar_com_corrida(db_, empresa_, servico_, inicio_em, ignorar_agendamento_id=None):
+        def validar_com_corrida(db_, empresa_, servico_, inicio_em, **kwargs):
             chamadas["n"] += 1
-            resultado = original_validar(db_, empresa_, servico_, inicio_em, ignorar_agendamento_id=ignorar_agendamento_id)
+            resultado = original_validar(db_, empresa_, servico_, inicio_em, **kwargs)
             if chamadas["n"] == 1:
                 concorrente = models.Agendamento(
                     empresa_id=empresa.id,

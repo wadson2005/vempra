@@ -236,8 +236,9 @@ def test_painel_salva_fuso_valido_e_ignora_invalido(monkeypatch, tmp_path):
         assert pagina.status_code == 200
         assert "America/Manaus" in pagina.text
 
-        assert client.post(url, data={"fuso_horario": "America/Manaus"}, follow_redirects=False).status_code == 303
-        assert client.post(url, data={"fuso_horario": "Europe/Paris"}, follow_redirects=False).status_code == 303
+        base = {"horario_abertura": "08:00", "horario_fechamento": "18:00", "dias": ["0", "1", "2"]}
+        assert client.post(url, data={**base, "fuso_horario": "America/Manaus"}, follow_redirects=False).status_code == 303
+        assert client.post(url, data={**base, "fuso_horario": "Europe/Paris"}, follow_redirects=False).status_code == 303
 
     db = main.SessionLocal()
     try:

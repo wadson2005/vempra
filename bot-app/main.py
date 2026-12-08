@@ -7,6 +7,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -18,8 +19,9 @@ from conversa import processar_mensagem
 from core.config import settings
 from core.database import SessionLocal, get_db
 from core.models import Empresa, UsuarioPainel
+from publico import router as publico_router
 from core.rate_limit import excedeu_limite, ip_do_cliente
-from core.redis_client import redis_cliente
+from core.redis_client import MemoriaLocal, redis_cliente
 from core.schema import ensure_schema
 from core.tempo import agora_utc
 from services.configuracoes import obter_configuracao
@@ -55,6 +57,21 @@ EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(SessionMiddleware, secret_key=settings.session_secret_key, same_site="lax", https_only=True)
 app.mount("/admin", admin_app)
+app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
+app.include_router(publico_router)
+
+
+@app.middleware("http")
+async def cabecalhos_de_seguranca(request: Request, call_next):
+    resposta = await call_next(request)
+    resposta.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resposta.headers.setdefault("X-Frame-Options", "DENY")
+    # O link de autoatendimento (/agendamento/<token>) não pode vazar por Referer.
+    politica = "no-referrer" if request.url.path.startswith("/agendamento/") else "strict-origin-when-cross-origin"
+    resposta.headers.setdefault("Referrer-Policy", politica)
+    if request.url.scheme == "https":
+        resposta.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return resposta
 
 
 def _validar_conta_form(form) -> tuple[dict[str, str], dict]:
@@ -170,7 +187,8 @@ async def readyz(db: Session = Depends(get_db)):
     except Exception as exc:
         raise HTTPException(status_code=503, detail="servico_indisponivel") from exc
 
-    return {"status": "ok", "database": "ok", "redis": "ok"}
+    armazenamento = "memoria" if isinstance(redis_cliente, MemoriaLocal) else "redis"
+    return {"status": "ok", "database": "ok", "cache": armazenamento, "whatsapp": settings.whatsapp_habilitado}
 
 
 _lembretes_task: asyncio.Task | None = None
@@ -278,6 +296,9 @@ def _atualizar_estado_conexao(db: Session, payload: dict) -> dict:
 
 @app.post("/webhook")
 async def receber_mensagem(request: Request, db: Session = Depends(get_db)):
+    if not settings.whatsapp_habilitado:
+        raise HTTPException(status_code=404, detail="whatsapp_desativado")
+
     token = request.query_params.get("token") or ""
     if not hmac.compare_digest(token, settings.webhook_secret):
         raise HTTPException(status_code=401, detail="token_invalido")

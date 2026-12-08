@@ -1,54 +1,79 @@
 {% extends 'admin/base.html' %}
 {% block content %}
+{% set sufixo = ('?empresa_id=' ~ empresa.id) if is_superadmin else '' %}
 <div class="row justify-content-center">
   <div class="col-12 col-lg-8">
-    <a href="/admin/configurar-bot" class="small d-inline-block mb-3">&larr; Voltar para a configuração</a>
+    <a href="/admin/configurar-bot{{ sufixo }}" class="small d-inline-block mb-3">&larr; Voltar para Minha agenda</a>
     <div class="panel-card p-3 p-lg-4">
       <div class="mb-4">
-        <h1 class="section-title mb-1">Configure seus horários</h1>
-        <p class="text-secondary mb-0">Em quais horários sua empresa está disponível para receber agendamentos.</p>
+        <h1 class="section-title mb-1">Horários de atendimento</h1>
+        <p class="text-secondary mb-0">Só aparecem para os clientes os horários dentro do expediente, fora do almoço e das folgas.</p>
       </div>
-      <form method="post" action="/admin/configurar-bot/horarios" class="row g-3">
-        <div class="col-12 col-lg-6">
-          <label class="form-label" for="campo-abertura">Horário de abertura</label>
-          <input type="time" name="horario_abertura" id="campo-abertura" class="form-control" value="{{ empresa.horario_abertura or '08:00' }}" />
+      <form method="post" action="/admin/configurar-bot/horarios{{ sufixo }}" class="row g-3">
+        <fieldset class="col-12">
+          <legend class="form-label fs-6 fw-semibold">Dias de atendimento</legend>
+          <div class="d-flex flex-wrap gap-2">
+            {% for nome in dias_semana %}
+            <input type="checkbox" class="btn-check" name="dias" value="{{ loop.index0 }}" id="dia-{{ loop.index0 }}" autocomplete="off" {% if loop.index0 in dias_abertos %}checked{% endif %} />
+            <label class="btn btn-outline-primary" for="dia-{{ loop.index0 }}">{{ nome }}</label>
+            {% endfor %}
+          </div>
+        </fieldset>
+        <div class="col-6 col-lg-3">
+          <label class="form-label" for="campo-abertura">Abre às</label>
+          <input type="time" name="horario_abertura" id="campo-abertura" class="form-control" required value="{{ empresa.horario_abertura or '08:00' }}" />
+        </div>
+        <div class="col-6 col-lg-3">
+          <label class="form-label" for="campo-fechamento">Fecha às</label>
+          <input type="time" name="horario_fechamento" id="campo-fechamento" class="form-control" required value="{{ empresa.horario_fechamento or '18:00' }}" />
+        </div>
+        <div class="col-6 col-lg-3">
+          <label class="form-label" for="campo-almoco-inicio">Almoço de <span class="text-secondary">(opcional)</span></label>
+          <input type="time" name="horario_almoco_inicio" id="campo-almoco-inicio" class="form-control" value="{{ empresa.horario_almoco_inicio or '' }}" />
+        </div>
+        <div class="col-6 col-lg-3">
+          <label class="form-label" for="campo-almoco-fim">até</label>
+          <input type="time" name="horario_almoco_fim" id="campo-almoco-fim" class="form-control" value="{{ empresa.horario_almoco_fim or '' }}" />
         </div>
         <div class="col-12 col-lg-6">
-          <label class="form-label" for="campo-fechamento">Horário de fechamento</label>
-          <input type="time" name="horario_fechamento" id="campo-fechamento" class="form-control" value="{{ empresa.horario_fechamento or '18:00' }}" />
+          <label class="form-label" for="campo-intervalo">Intervalo entre atendimentos (minutos)</label>
+          <input type="number" name="intervalo_entre_atendimentos_minutos" id="campo-intervalo" class="form-control" min="0" max="240" step="5" value="{{ empresa.intervalo_entre_atendimentos_minutos if empresa.intervalo_entre_atendimentos_minutos is not none else 15 }}" aria-describedby="ajuda-intervalo" />
+          <div id="ajuda-intervalo" class="form-text">Folga entre um cliente e o próximo (limpeza, preparo). Use 0 para horários colados.</div>
         </div>
-        <div class="col-12">
+        <div class="col-12 col-lg-6">
           <label class="form-label" for="campo-fuso">Fuso horário</label>
           <select name="fuso_horario" id="campo-fuso" class="form-select">
             {% for valor, rotulo in fusos.items() %}
             <option value="{{ valor }}" {% if (empresa.fuso_horario or 'America/Sao_Paulo') == valor %}selected{% endif %}>{{ rotulo }}</option>
             {% endfor %}
           </select>
-          <div class="form-text">Os horários acima, a agenda e os lembretes seguem este fuso.</div>
         </div>
-        <div class="col-12">
-          <label class="form-label" for="campo-intervalo">Intervalo entre atendimentos (minutos)</label>
-          <input type="number" name="intervalo_entre_atendimentos_minutos" id="campo-intervalo" class="form-control" min="0" step="1" value="{{ empresa.intervalo_entre_atendimentos_minutos or 15 }}" />
-          <div class="form-text">Tempo mínimo entre um agendamento e outro — evita horários colados demais.</div>
-        </div>
-        <div class="col-12">
+
+        <fieldset class="col-12">
           <hr class="my-2" />
-          <div class="fw-semibold mb-1">Dias e datas em que você não atende</div>
-          <div class="text-secondary small">Sua empresa já atende todos os dias da semana por padrão. Use os campos abaixo só para as exceções.</div>
-        </div>
-        <div class="col-12 col-lg-6">
-          <label class="form-label" for="campo-dias-indisponiveis">Dias da semana sem atendimento</label>
-          <input type="text" name="dias_indisponiveis" id="campo-dias-indisponiveis" class="form-control" placeholder="0,6" value="{{ empresa.dias_indisponiveis or '' }}" />
-          <div class="form-text">0=segunda, 6=domingo. Ex.: "0,6" = fechado às segundas e domingos.</div>
-        </div>
-        <div class="col-12 col-lg-6">
-          <label class="form-label" for="campo-datas-indisponiveis">Datas específicas sem atendimento</label>
-          <input type="text" name="datas_indisponiveis" id="campo-datas-indisponiveis" class="form-control" placeholder="2026-08-15, 2026-12-25" value="{{ empresa.datas_indisponiveis or '' }}" />
-          <div class="form-text">Feriados ou folgas pontuais, no formato AAAA-MM-DD separadas por vírgula.</div>
-        </div>
+          <legend class="form-label fs-6 fw-semibold">Folgas e feriados</legend>
+          <p class="text-secondary small mb-2">Datas em que não haverá atendimento. Desmarque para reabrir a data.</p>
+          {% if folgas %}
+          <div class="d-flex flex-wrap gap-2 mb-3">
+            {% for d in folgas %}
+            <input type="checkbox" class="btn-check" name="folgas" value="{{ d.isoformat() }}" id="folga-{{ loop.index }}" checked autocomplete="off" />
+            <label class="btn btn-sm btn-outline-secondary" for="folga-{{ loop.index }}">{{ d.strftime('%d/%m/%Y') }}</label>
+            {% endfor %}
+          </div>
+          {% endif %}
+          <div class="row g-2">
+            {% for i in range(3) %}
+            <div class="col-12 col-sm-4">
+              <label class="visually-hidden" for="nova-folga-{{ i }}">Nova folga {{ i + 1 }}</label>
+              <input type="date" name="nova_folga" id="nova-folga-{{ i }}" class="form-control" />
+            </div>
+            {% endfor %}
+          </div>
+        </fieldset>
+
         <div class="col-12 d-flex justify-content-end gap-2 pt-2">
-          <a href="/admin/configurar-bot" class="btn btn-outline-secondary">Cancelar</a>
-          <button type="submit" class="btn btn-brand">Salvar e continuar</button>
+          <a href="/admin/configurar-bot{{ sufixo }}" class="btn btn-outline-secondary">Cancelar</a>
+          <button type="submit" class="btn btn-brand">Salvar horários</button>
         </div>
       </form>
     </div>

@@ -280,6 +280,6 @@ def test_lista_agendamentos_linka_para_detalhe_do_cliente(monkeypatch, tmp_path)
     with TestClient(main.app, base_url="https://testserver") as client:
         _login_admin(client)
 
-        resposta = client.get("/admin/agendamentos")
+        resposta = client.get("/admin/agendamentos?periodo=todos")
         assert resposta.status_code == 200
         assert f"/admin/clientes/{cliente.id}" in resposta.text

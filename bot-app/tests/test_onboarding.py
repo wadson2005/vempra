@@ -199,7 +199,18 @@ def test_rotas_de_empresa_redirecionam_usuario_sem_empresa_para_dashboard(monkey
     assert resposta.headers["location"] == "/admin/dashboard"
 
 
-def test_ativar_bot_exige_estar_pronto_mas_rota_sempre_funciona_e_marca_ativado_em(monkeypatch, tmp_path):
+def _adicionar_servico(main, models, slug="clinica-sorriso-feliz"):
+    db = main.SessionLocal()
+    try:
+        empresa = db.query(models.Empresa).filter_by(slug=slug).one()
+        db.add(models.Servico(empresa_id=empresa.id, nome="Corte", duracao_minutos=30, ativo=True))
+        db.commit()
+        return empresa.id
+    finally:
+        db.close()
+
+
+def test_abrir_agenda_exige_servico_ativo_e_marca_ativado_em(monkeypatch, tmp_path):
     main, admin_module, models = carregar_app(monkeypatch, tmp_path)
     _mockar_evolution(admin_module)
 
@@ -213,6 +224,16 @@ def test_ativar_bot_exige_estar_pronto_mas_rota_sempre_funciona_e_marca_ativado_
         finally:
             db.close()
 
+        sem_servico = client.post(f"/admin/empresas/{empresa.id}/ativar", follow_redirects=False)
+        assert sem_servico.status_code == 303
+        assert "error=" in sem_servico.headers["location"]
+        db = main.SessionLocal()
+        try:
+            assert db.query(models.Empresa).filter_by(id=empresa.id).one().ativo is False
+        finally:
+            db.close()
+
+        _adicionar_servico(main, models)
         resposta = client.post(f"/admin/empresas/{empresa.id}/ativar", follow_redirects=False)
         assert resposta.status_code == 303
 
@@ -240,6 +261,7 @@ def test_pausar_bot_mantem_ativado_em_para_distinguir_de_nunca_configurado(monke
         finally:
             db.close()
 
+        _adicionar_servico(main, models)
         client.post(f"/admin/empresas/{empresa_id}/ativar")
         client.post(f"/admin/empresas/{empresa_id}/pausar")
 
@@ -262,7 +284,7 @@ def test_configurar_bot_hub_reflete_estado_real(monkeypatch, tmp_path):
         client.post("/admin/empresas/cadastrar", data=_dados_empresa())
 
         hub_sem_servico = client.get("/admin/configurar-bot")
-        assert "Ative seu bot" in hub_sem_servico.text or "🔒" in hub_sem_servico.text
+        assert "Abra sua agenda" in hub_sem_servico.text
 
         db = main.SessionLocal()
         try:
@@ -275,7 +297,7 @@ def test_configurar_bot_hub_reflete_estado_real(monkeypatch, tmp_path):
 
         admin_module.estado_conexao = AsyncMock(return_value="open")
         hub_pronto = client.get("/admin/configurar-bot")
-        assert "Tudo pronto pra ativar" in hub_pronto.text
+        assert "Tudo pronto para abrir sua agenda" in hub_pronto.text
 
 
 def test_configurar_bot_atendimento_salva_mensagens_customizadas(monkeypatch, tmp_path):
@@ -426,7 +448,7 @@ def test_whatsapp_conectado_nao_implica_bot_ativo(monkeypatch, tmp_path):
 
         admin_module.estado_conexao = AsyncMock(return_value="open")
         hub = client.get("/admin/configurar-bot")
-        assert "Ative seu bot" in hub.text or "Tudo pronto pra ativar" in hub.text
+        assert "Sua agenda está aberta" not in hub.text
 
     db = main.SessionLocal()
     try:
@@ -477,7 +499,7 @@ def test_usuario_retorna_apos_logout_e_ve_progresso_persistido(monkeypatch, tmp_
         hub = client.get("/admin/configurar-bot")
 
     assert "1 serviço(s) ativo(s)" in hub.text
-    assert "Tudo pronto pra ativar" in hub.text
+    assert "Tudo pronto para abrir sua agenda" in hub.text
 
 
 def test_rotas_antigas_de_onboarding_nao_existem_mais(monkeypatch, tmp_path):

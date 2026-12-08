@@ -4,6 +4,33 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Unreleased]
 
+### Vempra em produção (agenda online)
+
+- **Página pública de agendamento** `/agendar/{slug}`: serviço → profissional → dia → horário → dados, só
+  com horários realmente livres, honeypot e limite de tentativas por IP, no máximo 3 agendamentos futuros por
+  telefone.
+- **Autoatendimento do cliente**: link assinado para ver, remarcar ou cancelar, sem conta.
+- **Profissionais**: capacidade por profissional, escolha "sem preferência" e cadastro no painel.
+- **Agenda do painel**: visão por dia, filtros que funcionam (o filtro de situação usava valores
+  inexistentes), novo agendamento e remarcação pela equipe, e checagem de conflito ao reativar um cancelado.
+- **Horários**: dias em botões, almoço editável, folgas por data, domingo habilitável e validações.
+- **Cadastro de empresa sem WhatsApp**: Evolution API, Redis e WhatsApp passam a ser opcionais. Abrir a agenda
+  exige só um serviço ativo.
+- **Segurança**:
+  - sessão revalidada a cada requisição (usuário desativado perde o acesso na hora);
+  - entradas numéricas inválidas não geram mais erro 500;
+  - validação de serviço;
+  - HSTS, `X-Frame-Options`, `nosniff` e `Referrer-Policy`.
+- **Banco**: índices em `agendamentos (empresa_id, data_hora)`, `clientes_finais (empresa_id, telefone)` e
+  nas chaves de empresa de serviços e profissionais.
+- **Marca Vempra** em todas as telas; landing reescrita para o produto atual.
+- **Implantação**:
+  - `deploy/` com nginx + systemd + certbot e publicação com rollback automático;
+  - backup diário com `pg_dump`.
+
+  Removidos o `Caddyfile`, o `bot-app.service` (Docker), `scripts/pausar.py`, `scripts/retomar.py` e as
+  variáveis `SEED_*`. O seed passa a criar a página `/agendar/demonstracao`.
+
 ### Corrigido (segredo do webhook no log e guia de deploy)
 
 - O log de acesso do Uvicorn gravava a URL completa do `POST /webhook`, com o `WEBHOOK_SECRET` em texto puro (`docker logs bot-app`). Um filtro em `main.py` (`mascarar_token_no_log_de_acesso`) troca o valor por `token=***`. Testes em `tests/test_webhook_auth.py`.

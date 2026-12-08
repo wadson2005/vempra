@@ -3,117 +3,30 @@
 <div class="row justify-content-center">
   <div class="col-12 col-xl-8">
     <div class="panel-card p-3 p-lg-4">
-      <div class="mb-4 d-flex justify-content-between align-items-start gap-3">
+      <div class="mb-4 d-flex flex-wrap justify-content-between align-items-start gap-3">
         <div>
           <h1 class="section-title mb-1">{{ title }}</h1>
-          <p class="text-secondary mb-0">Preencha os dados da empresa para disponibilizar o atendimento no painel e no bot.</p>
+          <p class="text-secondary mb-0">Dados exibidos na página de agendamento. Horários de atendimento ficam em <a href="/admin/configurar-bot/horarios{% if empresa and empresa.id %}?empresa_id={{ empresa.id }}{% endif %}">Horários</a>.</p>
         </div>
-        {% if empresa and empresa.id %}
-        <a href="/admin/empresas/{{ empresa.id }}/conectar" class="btn btn-outline-primary text-nowrap">Reconectar WhatsApp</a>
+        {% if empresa and empresa.id and whatsapp_habilitado %}
+        <a href="/admin/empresas/{{ empresa.id }}/conectar" class="btn btn-outline-primary text-nowrap">Conectar WhatsApp</a>
         {% endif %}
       </div>
       <form method="post" action="{{ action_url }}" class="row g-3">
-        <div class="col-12 col-lg-6">
-          <label class="form-label">Nome</label>
-          <input type="text" name="nome" id="campo-nome" class="form-control" required value="{{ empresa.nome if empresa else '' }}" />
-        </div>
-        <div class="col-12 col-lg-6">
-          <label class="form-label">Slug</label>
-          <input type="text" name="slug" id="campo-slug" class="form-control" required value="{{ empresa.slug if empresa else '' }}" />
-          {% if not empresa %}
-          <div class="form-text">Gerado automaticamente a partir do nome — só letras minúsculas, números e hífens (sem acentos, espaços ou símbolos).</div>
-          {% endif %}
-        </div>
-        <div class="col-12 col-lg-6">
-          <label class="form-label">Segmento</label>
-          <input type="text" name="segmento" class="form-control" required value="{{ empresa.segmento if empresa else '' }}" />
-        </div>
-        <div class="col-12 col-lg-6">
-          <label class="form-label">Telefone WhatsApp</label>
-          {% if empresa and empresa.evolution_instance_name %}
-          <input type="text" class="form-control" value="{{ empresa.telefone_whatsapp }}" disabled />
-          <div class="form-text">Não dá pra trocar o número por aqui — o WhatsApp já está conectado com ele. Troca de número é um fluxo à parte (em breve); por ora, é preciso excluir a empresa e cadastrar de novo.</div>
-          {% else %}
-          <input type="text" name="telefone_whatsapp" class="form-control" required placeholder="5586999999999" value="{{ empresa.telefone_whatsapp if empresa else '' }}" />
-          <div class="form-text">DDI + DDD + número, só dígitos (ex.: 55 86 99999-9999 vira 5586999999999). A instância do WhatsApp é criada e conectada automaticamente para este número ao salvar.</div>
-          {% endif %}
-        </div>
-        <div class="col-12 col-lg-6 d-flex align-items-end">
+        {% include 'admin/_empresa_campos.html' %}
+        {% if not (empresa and empresa.id) %}
+        <div class="col-12">
           <div class="form-check form-switch">
-            <input class="form-check-input" type="checkbox" name="ativo" id="ativo" {% if empresa and empresa.ativo %}checked{% endif %} />
-            <label class="form-check-label" for="ativo">Bot ativo (responde no WhatsApp)</label>
+            <input class="form-check-input" type="checkbox" name="ativo" id="ativo" />
+            <label class="form-check-label" for="ativo">Já abrir a agenda online</label>
           </div>
         </div>
-        <div class="col-12">
-          <hr class="my-2" />
-          <h2 class="h6 text-uppercase text-secondary mb-0">Configuração de agenda</h2>
-        </div>
-        <div class="col-12 col-lg-3">
-          <label class="form-label">Abertura</label>
-          <input type="time" name="horario_abertura" class="form-control" value="{{ empresa.horario_abertura if empresa else '08:00' }}" />
-        </div>
-        <div class="col-12 col-lg-3">
-          <label class="form-label">Fechamento</label>
-          <input type="time" name="horario_fechamento" class="form-control" value="{{ empresa.horario_fechamento if empresa else '18:00' }}" />
-        </div>
-        <div class="col-12 col-lg-3">
-          <label class="form-label">Intervalo entre atendimentos</label>
-          <input type="number" name="intervalo_entre_atendimentos_minutos" class="form-control" min="0" step="1" value="{{ empresa.intervalo_entre_atendimentos_minutos if empresa else 15 }}" />
-        </div>
-        <div class="col-12 col-lg-3">
-          <label class="form-label">Dias indisponíveis</label>
-          <input type="text" name="dias_indisponiveis" class="form-control" placeholder="0,6" value="{{ empresa.dias_indisponiveis if empresa else '' }}" />
-          <div class="form-text">0=segunda, 6=domingo</div>
-        </div>
-        <div class="col-12">
-          <label class="form-label">Datas indisponíveis</label>
-          <input type="text" name="datas_indisponiveis" class="form-control" placeholder="2026-08-15, 2026-12-25" value="{{ empresa.datas_indisponiveis if empresa else '' }}" />
-          <div class="form-text">Use datas no formato YYYY-MM-DD separadas por vírgula.</div>
-        </div>
+        {% endif %}
         <div class="col-12 d-flex justify-content-end gap-2 pt-2">
-          <a href="/admin/empresas" class="btn btn-outline-secondary">Cancelar</a>
+          <a href="{{ '/admin/empresas' if is_superadmin else '/admin/dashboard' }}" class="btn btn-outline-secondary">Cancelar</a>
           <button type="submit" class="btn btn-brand">Salvar</button>
         </div>
       </form>
-      {% if empresa and empresa.id %}
-      <hr class="my-4" />
-      <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
-        <div>
-          <div class="fw-semibold">Zona de perigo</div>
-          <div class="text-secondary small">Apaga a empresa e todos os dados vinculados a ela (serviços, clientes, agendamentos). Não pode ser desfeito.</div>
-        </div>
-        <a href="/admin/empresas/{{ empresa.id }}/excluir" class="btn btn-outline-danger text-nowrap">Excluir empresa</a>
-      </div>
-      {% endif %}
-      {% if not empresa %}
-      <script>
-        (function () {
-          var nomeInput = document.getElementById('campo-nome');
-          var slugInput = document.getElementById('campo-slug');
-          if (!nomeInput || !slugInput) return;
-
-          function removerAcentos(texto) {
-            return texto.normalize('NFD').split('').filter(function (ch) {
-              var codigo = ch.charCodeAt(0);
-              return codigo < 0x0300 || codigo > 0x036f;
-            }).join('');
-          }
-
-          function slugify(texto) {
-            return removerAcentos(texto)
-              .toLowerCase()
-              .replace(/[^a-z0-9]+/g, '-')
-              .replace(/^-+|-+$/g, '');
-          }
-
-          var editadoManualmente = slugInput.value.trim().length > 0;
-          slugInput.addEventListener('input', function () { editadoManualmente = true; });
-          nomeInput.addEventListener('input', function () {
-            if (!editadoManualmente) slugInput.value = slugify(nomeInput.value);
-          });
-        })();
-      </script>
-      {% endif %}
     </div>
   </div>
 </div>

@@ -15,27 +15,19 @@ class Settings(BaseSettings):
     )
 
     database_url: str = Field(validation_alias="DATABASE_URL")
-    redis_url: str = Field(validation_alias="REDIS_URL")
+    # Opcional: sem REDIS_URL, estado de conversa, cache da IA e rate limit ficam em
+    # memória do processo (válido para um único worker uvicorn — ver core/redis_client.py).
+    redis_url: str | None = Field(default=None, validation_alias="REDIS_URL")
     evolution_url: str = Field(default="http://localhost:8080", validation_alias="EVOLUTION_URL")
-    evolution_api_key: str = Field(validation_alias="EVOLUTION_API_KEY")
+    # Canal WhatsApp (opcional): só fica ativo com EVOLUTION_API_KEY e WEBHOOK_SECRET definidos.
+    evolution_api_key: str | None = Field(default=None, validation_alias="EVOLUTION_API_KEY")
     evolution_instance: str = Field(default="teste-aprendizado", validation_alias="EVOLUTION_INSTANCE")
     # Opcionais: o envio de mensagens é feito pela Evolution API; a Meta fica reservada para uso futuro.
     meta_token: str | None = Field(default=None, validation_alias="META_TOKEN")
     meta_phone_number_id: str | None = Field(default=None, validation_alias="META_PHONE_NUMBER_ID")
     meta_business_id: str | None = Field(default=None, validation_alias="META_BUSINESS_ID")
-    seed_empresa_slug: str = Field(default="sorriso-feliz", validation_alias="SEED_EMPRESA_SLUG")
-    seed_empresa_nome: str = Field(default="Clínica Sorriso Feliz", validation_alias="SEED_EMPRESA_NOME")
-    seed_empresa_segmento: str = Field(default="clinica", validation_alias="SEED_EMPRESA_SEGMENTO")
-    seed_empresa_telefone_whatsapp: str = Field(
-        default="5586999999999",
-        validation_alias="SEED_EMPRESA_TELEFONE_WHATSAPP",
-    )
-    seed_empresa_evolution_instance_name: str = Field(
-        default="teste-aprendizado",
-        validation_alias="SEED_EMPRESA_EVOLUTION_INSTANCE",
-    )
     public_base_url: str = Field(validation_alias="PUBLIC_BASE_URL")
-    webhook_secret: str = Field(validation_alias="WEBHOOK_SECRET")
+    webhook_secret: str | None = Field(default=None, validation_alias="WEBHOOK_SECRET")
     admin_username: str = Field(default="admin", validation_alias="ADMIN_USERNAME")
     admin_password: str = Field(validation_alias="ADMIN_PASSWORD")
     session_secret_key: str = Field(validation_alias="SESSION_SECRET_KEY")
@@ -67,8 +59,10 @@ class Settings(BaseSettings):
 
     @field_validator("webhook_secret")
     @classmethod
-    def validar_webhook_secret(cls, value: str) -> str:
-        if not value or len(value) < 16:
+    def validar_webhook_secret(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        if len(value) < 16:
             raise ValueError("WEBHOOK_SECRET deve ser definido com um valor forte de pelo menos 16 caracteres")
         return value
 
@@ -79,6 +73,17 @@ class Settings(BaseSettings):
         if not valor or not valor.startswith(("http://", "https://")):
             raise ValueError("PUBLIC_BASE_URL deve ser uma URL completa (ex.: https://seu-dominio.com)")
         return valor
+
+
+    @field_validator("redis_url", "evolution_api_key")
+    @classmethod
+    def vazio_vira_none(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
+
+    @property
+    def whatsapp_habilitado(self) -> bool:
+        """O canal WhatsApp (Evolution API) é opcional: o Vempra funciona só com a página de agendamento."""
+        return bool(self.evolution_api_key and self.webhook_secret)
 
 
 @lru_cache

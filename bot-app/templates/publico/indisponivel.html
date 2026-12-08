@@ -1,0 +1,12 @@
+{% extends 'publico/base.html' %}
+{% block content %}
+<div class="vp-card p-4 text-center">
+  <h1 class="h4 fw-bold mb-2">Agenda indisponível</h1>
+  {% if empresa %}
+  <p class="vp-muted mb-3">{{ empresa.nome }} não está recebendo agendamentos online no momento.</p>
+  {% if empresa.telefone_whatsapp %}<a class="btn btn-brand" href="https://wa.me/{{ empresa.telefone_whatsapp }}" rel="noopener noreferrer">Falar no WhatsApp</a>{% endif %}
+  {% else %}
+  <p class="vp-muted mb-0">Não encontramos esta página. Confira o link que você recebeu.</p>
+  {% endif %}
+</div>
+{% endblock %}
