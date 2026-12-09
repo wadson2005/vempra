@@ -244,3 +244,23 @@ def test_cabecalhos_de_seguranca_em_https(monkeypatch, tmp_path):
         resposta = client.get("/")
     assert resposta.headers["strict-transport-security"] == "max-age=31536000"
     assert resposta.headers["x-frame-options"] == "DENY"
+
+
+def test_icone_do_site_existe_e_esta_ligado_nas_paginas(monkeypatch, tmp_path):
+    main, models, _ = carregar_app(monkeypatch, tmp_path)
+    _seed(main, models)
+
+    with TestClient(main.app, base_url="https://testserver") as client:
+        ico = client.get("/favicon.ico")
+        assert ico.status_code == 200
+        assert ico.headers["content-type"] == "image/x-icon"
+        assert ico.content[:4] == b"\x00\x00\x01\x00"
+
+        svg = client.get("/static/favicon.svg")
+        assert svg.status_code == 200
+        assert "image/svg+xml" in svg.headers["content-type"]
+
+        for caminho in ("/", "/agendar/barbearia-centro", "/admin/login"):
+            pagina = client.get(caminho)
+            assert pagina.status_code == 200, caminho
+            assert 'rel="icon" href="/static/favicon.svg"' in pagina.text, caminho
