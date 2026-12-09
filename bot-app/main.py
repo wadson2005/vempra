@@ -5,7 +5,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -168,6 +168,12 @@ async def onboarding_submit(request: Request, db: Session = Depends(get_db)):
     _autenticar_sessao(request, usuario)
 
     return RedirectResponse(url="/admin/dashboard", status_code=303)
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    # Navegadores e robôs pedem /favicon.ico mesmo quando a página indica o ícone SVG.
+    return FileResponse(BASE_DIR / "static" / "favicon.ico", media_type="image/x-icon", headers={"Cache-Control": "public, max-age=604800"})
 
 
 @app.get("/healthz")
