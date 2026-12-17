@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import joinedload
 
-from core.models import Agendamento, Empresa
+from core.models import STATUS_ATIVOS, Agendamento, Empresa
 from core.tempo import agora_local, agora_utc
 from integrations.email_client import EmailError, enviar_email
 
@@ -15,7 +15,7 @@ from .notificacoes import link_gestao
 
 logger = logging.getLogger(__name__)
 
-STATUS_ELEGIVEIS_PARA_LEMBRETE = ("agendado", "confirmado")
+STATUS_ELEGIVEIS_PARA_LEMBRETE = STATUS_ATIVOS
 
 
 # Maior deslocamento possível entre UTC e um fuso IANA (UTC+14 / UTC−12).

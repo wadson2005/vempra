@@ -3,7 +3,7 @@
 
 <section class="hero-section py-5">
   <div class="container py-4 py-lg-5">
-    <div class="row align-items-center g-5">
+    <div class="row align-items-center g-4 g-lg-5">
       <div class="col-12 col-lg-7">
         <h1 class="mb-3">Seus clientes marcam horário sozinhos. Você só atende.</h1>
         <p class="fs-5 section-muted mb-4">
@@ -12,14 +12,16 @@
           sem você parar o que está fazendo.
         </p>
         <div class="d-flex flex-column flex-sm-row gap-2">
-          <a href="/onboarding" class="btn btn-brand btn-lg px-4">Criar minha conta</a>
-          <a href="/admin/login" class="btn btn-outline-secondary btn-lg px-4">Já tenho conta</a>
+          <a href="/onboarding" class="btn btn-brand btn-lg px-4">Testar grátis por {{ dias_teste }} dias</a>
+          <a href="#precos" class="btn btn-outline-brand btn-lg px-4">Ver preço</a>
         </div>
-        <p class="section-muted small mt-3 mb-0">Em poucos minutos: crie a conta, cadastre seus serviços e compartilhe o link.</p>
+        <p class="section-muted small mt-3 mb-0">
+          Depois do teste, {{ preco_mensal }} por mês para o negócio inteiro. Sem cartão de crédito para começar.
+        </p>
       </div>
-      <div class="col-12 col-lg-5">
-        <div class="step-card p-4">
-          <div class="fw-bold mb-2">O que já vem pronto</div>
+      <div class="col-12 col-lg-5 d-none d-lg-block">
+        <div class="step-card p-3 p-md-4">
+          <h2 class="h6 fw-bold mb-2">O que já vem pronto</h2>
           <ul class="mb-0 ps-3 section-muted">
             <li class="mb-2">Página de agendamento com serviços, preços e horários livres</li>
             <li class="mb-2">Sem horário duplicado: o sistema bloqueia conflitos, almoço e folgas</li>
@@ -39,24 +41,96 @@
     <p class="section-muted text-center mb-5">Nenhum passo exige conhecimento técnico.</p>
     <div class="row g-3">
       <div class="col-12 col-md-4">
-        <div class="step-card p-4">
-          <div class="step-number mb-3">1</div>
+        <div class="step-card p-3 p-md-4">
+          <div class="step-number mb-3" aria-hidden="true">1</div>
           <h3 class="h6 fw-bold">Cadastre seu negócio</h3>
           <p class="section-muted small mb-0">Nome, telefone e o endereço da sua página, por exemplo vempra…/agendar/barbearia-do-joao.</p>
         </div>
       </div>
       <div class="col-12 col-md-4">
-        <div class="step-card p-4">
-          <div class="step-number mb-3">2</div>
+        <div class="step-card p-3 p-md-4">
+          <div class="step-number mb-3" aria-hidden="true">2</div>
           <h3 class="h6 fw-bold">Informe serviços e horários</h3>
           <p class="section-muted small mb-0">Duração e preço de cada serviço, dias de atendimento, almoço, folgas e, se tiver, sua equipe.</p>
         </div>
       </div>
       <div class="col-12 col-md-4">
-        <div class="step-card p-4">
-          <div class="step-number mb-3">3</div>
+        <div class="step-card p-3 p-md-4">
+          <div class="step-number mb-3" aria-hidden="true">3</div>
           <h3 class="h6 fw-bold">Compartilhe o link</h3>
           <p class="section-muted small mb-0">O cliente escolhe serviço, dia e horário e recebe a confirmação. O agendamento aparece na sua agenda na hora.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="py-5 secao-clara" id="recursos">
+  <div class="container py-3">
+    <h2 class="fw-bold text-center mb-2">Menos cadeira vazia, menos tempo no celular</h2>
+    <p class="section-muted text-center mb-5">O que o Vempra faz por você no dia a dia.</p>
+    <div class="row g-3">
+      <div class="col-12 col-md-6 col-lg-4">
+        <div class="step-card recurso-card p-3 p-md-4">
+          <h3 class="h6 fw-bold">Lembrete antes do horário</h3>
+          <p class="section-muted small mb-0">O cliente que informou e-mail recebe a confirmação e um lembrete antes do atendimento. Menos esquecimento, menos falta.</p>
+        </div>
+      </div>
+      <div class="col-12 col-md-6 col-lg-4">
+        <div class="step-card recurso-card p-3 p-md-4">
+          <h3 class="h6 fw-bold">Horário na agenda do celular do cliente</h3>
+          <p class="section-muted small mb-0">Com um toque, o cliente guarda o horário na agenda do Google ou do iPhone, com o endereço e o link para remarcar.</p>
+        </div>
+      </div>
+      <div class="col-12 col-md-6 col-lg-4">
+        <div class="step-card recurso-card p-3 p-md-4">
+          <h3 class="h6 fw-bold">Controle de faltas</h3>
+          <p class="section-muted small mb-0">Depois de cada horário, marque se o cliente compareceu ou faltou com um toque. Você acompanha a taxa de faltas de cada período.</p>
+        </div>
+      </div>
+      <div class="col-12 col-md-6 col-lg-4">
+        <div class="step-card recurso-card p-3 p-md-4">
+          <h3 class="h6 fw-bold">Clientes que sumiram</h3>
+          <p class="section-muted small mb-0">O painel mostra quem não volta há muito tempo e os números do período: atendimentos, cancelamentos, clientes novos e clientes que voltaram.</p>
+        </div>
+      </div>
+      <div class="col-12 col-md-6 col-lg-4">
+        <div class="step-card recurso-card p-3 p-md-4">
+          <h3 class="h6 fw-bold">Painel como aplicativo</h3>
+          <p class="section-muted small mb-0">Instale o painel na tela inicial do celular e abra a agenda do dia como um aplicativo, sem loja e sem ocupar espaço.</p>
+        </div>
+      </div>
+      <div class="col-12 col-md-6 col-lg-4">
+        <div class="step-card recurso-card p-3 p-md-4">
+          <h3 class="h6 fw-bold">Fácil para todo mundo</h3>
+          <p class="section-muted small mb-0">Página simples de usar no celular, com letras legíveis e funcionando com leitores de tela. Ninguém fica de fora na hora de marcar.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="py-5" id="precos" aria-labelledby="titulo-precos" tabindex="-1">
+  <div class="container py-3">
+    <div class="row justify-content-center">
+      <div class="col-12 col-md-9 col-lg-6">
+        <div class="step-card plano-card p-4 p-md-5 text-center">
+          <h2 id="titulo-precos" class="fw-bold mb-1">Um preço só, sem surpresa</h2>
+          <p class="section-muted mb-4">Tudo incluído, para quantos profissionais você tiver.</p>
+          <p class="mb-1">
+            <span class="preco-valor">{{ preco_mensal }}</span>
+            <span class="section-muted">por mês</span>
+          </p>
+          <p class="mb-4"><span class="badge rounded-pill selo-teste fw-semibold px-3 py-2">Os primeiros {{ dias_teste }} dias são grátis</span></p>
+          <ul class="list-unstyled text-start mx-auto mb-4 lista-plano" role="list">
+            <li>Profissionais e serviços sem limite</li>
+            <li>Agendamentos sem limite</li>
+            <li>Confirmação e lembrete por e-mail</li>
+            <li>Controle de faltas e números do negócio</li>
+            <li>Painel no celular como aplicativo</li>
+          </ul>
+          <a href="/onboarding" class="btn btn-brand btn-lg w-100">Testar grátis por {{ dias_teste }} dias</a>
+          <p class="section-muted small mt-3 mb-0">Sem cartão de crédito para começar. Você só paga se decidir continuar.</p>
         </div>
       </div>
     </div>
@@ -70,12 +144,16 @@
         <h2 class="fw-bold text-center mb-4">Perguntas frequentes</h2>
         <div class="accordion" id="faq">
           <div class="accordion-item">
+            <h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq-preco" aria-expanded="false" aria-controls="faq-preco">Quanto custa e o que acontece depois do teste?</button></h3>
+            <div id="faq-preco" class="accordion-collapse collapse" data-bs-parent="#faq"><div class="accordion-body section-muted">Os primeiros {{ dias_teste }} dias são grátis, sem cartão. Depois, para continuar, a assinatura custa {{ preco_mensal }} por mês, o mesmo valor para um profissional ou para a equipe inteira. No painel, a tela "Assinatura" mostra quantos dias de teste restam e como assinar.</div></div>
+          </div>
+          <div class="accordion-item">
             <h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq1" aria-expanded="false" aria-controls="faq1">E quando o cliente liga ou chega no balcão?</button></h3>
             <div id="faq1" class="accordion-collapse collapse" data-bs-parent="#faq"><div class="accordion-body section-muted">Você lança o agendamento pelo painel, com as mesmas regras da página: nunca marca dois clientes no mesmo horário com o mesmo profissional.</div></div>
           </div>
           <div class="accordion-item">
             <h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq2" aria-expanded="false" aria-controls="faq2">Tenho mais de uma pessoa atendendo. Funciona?</button></h3>
-            <div id="faq2" class="accordion-collapse collapse" data-bs-parent="#faq"><div class="accordion-body section-muted">Sim. Cadastre a equipe: cada profissional atende um cliente por vez e o cliente pode escolher com quem quer ser atendido ou deixar "sem preferência".</div></div>
+            <div id="faq2" class="accordion-collapse collapse" data-bs-parent="#faq"><div class="accordion-body section-muted">Sim, e sem custo a mais. Cadastre a equipe: cada profissional atende um cliente por vez e o cliente pode escolher com quem quer ser atendido ou deixar "sem preferência".</div></div>
           </div>
           <div class="accordion-item">
             <h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq3" aria-expanded="false" aria-controls="faq3">O cliente precisa baixar aplicativo ou criar conta?</button></h3>
@@ -93,8 +171,9 @@
 
 <section class="py-5">
   <div class="container text-center">
-    <h2 class="fw-bold mb-3">Pronto para organizar sua agenda?</h2>
-    <a href="/onboarding" class="btn btn-brand btn-lg px-4">Criar minha conta</a>
+    <h2 class="fw-bold mb-2">Pronto para organizar sua agenda?</h2>
+    <p class="section-muted mb-4">{{ dias_teste }} dias grátis. Depois, {{ preco_mensal }} por mês.</p>
+    <a href="/onboarding" class="btn btn-brand btn-lg px-4">Testar grátis por {{ dias_teste }} dias</a>
   </div>
 </section>
 {% endblock %}

@@ -1,0 +1,11 @@
+{# Seletor de situação de um agendamento. Espera: a (agendamento da lista), quem (nome e horário, para o leitor de tela). #}
+<form method="post" action="/admin/agendamentos/{{ a.id }}/status" class="d-flex gap-1">
+  <input type="hidden" name="voltar" value="{{ request.url.path }}?{{ request.url.query }}" />
+  <label class="visually-hidden" for="status-{{ a.id }}">Mudar situação de {{ quem }}</label>
+  <select name="status" id="status-{{ a.id }}" class="form-select form-select-sm" style="width: auto">
+    {% for valor, rotulo in status_agendamento.items() %}
+    <option value="{{ valor }}" {% if a.status == valor %}selected{% endif %}>{{ rotulo }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="btn btn-sm btn-outline-dark" aria-label="Salvar situação de {{ quem }}">Salvar</button>
+</form>

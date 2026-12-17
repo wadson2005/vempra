@@ -18,6 +18,7 @@ _CAMPOS_EDITAVEIS = (
     "resend_api_key",
     "email_from_endereco",
     "email_from_nome",
+    "assinatura_link_contato",
 )
 
 
@@ -31,6 +32,7 @@ def _valores_padrao_do_env() -> dict:
         "resend_api_key": settings.resend_api_key,
         "email_from_endereco": settings.email_from_endereco,
         "email_from_nome": settings.email_from_nome,
+        "assinatura_link_contato": None,
     }
 
 

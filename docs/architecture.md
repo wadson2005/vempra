@@ -42,6 +42,28 @@ equipe, o agendamento pode ignorar o "horário já passou" (`pelo_painel=True`),
 - O passo da grade acompanha a duração do serviço mais o intervalo, limitado entre 15 e 30 minutos
   (`passo_da_grade`).
 
+### Situações e baixa
+
+Situações em `core/models.STATUS_AGENDAMENTO`: agendado, confirmado, concluído, faltou e cancelado.
+`STATUS_ATIVOS` (agendado e confirmado) ocupam o horário, recebem lembrete e podem ser alterados pelo cliente.
+A mudança pelo painel passa por `services/agenda.alterar_situacao`: "faltou" e "concluído" só depois do
+horário; reativar um cancelado revalida o conflito e limpa `cancelado_em`.
+
+"Sem baixa" (`services/metricas.filtros_sem_baixa`) é um atendimento ativo cujo horário já começou, nos últimos
+30 dias (`JANELA_BAIXA_DIAS`), para a lista não se encher com o histórico de antes do recurso. A taxa de faltas é
+faltas sobre (concluídos + faltas) no período.
+
+### Adicionar à agenda do celular
+
+`services/calendario.py` gera o `.ics` (RFC 5545: texto escapado, linhas dobradas em 75 bytes, CRLF, alarme 2
+horas antes) e o link do Google Agenda. `data_hora` é convertida do fuso da empresa para UTC. A rota
+`/agendamento/{token}/calendario.ics` usa o mesmo token do autoatendimento e só responde para agendamento ativo
+que ainda não terminou.
+
+O evento leva o link de autoatendimento na descrição (comodidade: remarcar ou cancelar direto da agenda). Quem
+tiver acesso a uma agenda compartilhada do cliente também vê esse link; é uma troca aceita. `SEQUENCE` usa o
+instante da geração, para um `.ics` baixado depois de uma remarcação substituir o evento anterior.
+
 ### Link de autoatendimento
 
 `/agendamento/{id}-{hmac}`, com o HMAC derivado de `SESSION_SECRET_KEY`
@@ -106,9 +128,10 @@ existe. Formulários também ignoram `empresa_id` adulterado.
 | `servicos` | Serviços por empresa (duração, preço, ordem); exclusão lógica |
 | `profissionais` | Equipe por empresa; exclusão lógica |
 | `clientes_finais` | Clientes por empresa, identificados pelo telefone |
-| `agendamentos` | Horário, serviço, profissional, status, origem (`online`/`painel`) |
+| `agendamentos` | Horário, serviço, profissional, situação (`STATUS_AGENDAMENTO`), origem (`online`/`painel`) |
 | `usuarios_painel` | Login do painel, papel `admin`/`operador` |
-| `configuracao_sistema` | Linha única com lembretes e e-mail |
+| `configuracao_sistema` | Linha única com lembretes, e-mail e link de contato da assinatura |
+| `pagamentos_assinatura` | Pagamentos da assinatura do Vempra por empresa, com o período coberto |
 
 Todas as tabelas de negócio têm `empresa_id`: a mesma base atende várias empresas sem misturar dados.
 
@@ -142,6 +165,29 @@ O pacote `tzdata` garante a base de fusos em qualquer sistema.
 boot: `_add_column_if_missing` para colunas novas, índices com `IF NOT EXISTS` e alguns ajustes só para
 PostgreSQL (`_permitir_usuario_sem_empresa`, `_remover_estruturas_do_whatsapp`). Literais booleanos passam
 por `core/db_compat.sql_bool()`.
+
+## Assinatura do Vempra
+
+Plano único (`PRECO_MENSAL_CENTAVOS` em `core/models.py`). `Empresa.teste_ate` é o último dia do teste grátis
+(14 dias a partir do cadastro; empresas anteriores recebem a data no `ensure_schema`) e
+`Empresa.assinatura_paga_ate` o último dia pago. `services/assinatura.py` calcula a situação no dia local da
+empresa: **ativa** se o pago cobre hoje, **teste** se o teste cobre hoje, senão **vencida**. Nada é bloqueado
+por falta de pagamento; o dashboard avisa nos últimos 7 dias de teste e depois de vencer.
+
+`registrar_pagamento` grava em `pagamentos_assinatura` e estende `assinatura_paga_ate`. O período começa no dia
+seguinte ao que já está coberto (teste ou pagamento anterior), então pagar antes não faz perder dias. Hoje só o
+superadmin registra (`meio="manual"`, `POST /admin/assinatura/pagamentos`). O pagamento online vai usar a mesma
+função com `meio="mercadopago"` e o id do pagamento em `referencia_externa`, que é única: um aviso repetido do
+provedor devolve o registro existente sem estender de novo.
+
+## Aplicativo instalável (PWA)
+
+`templates/_pwa_head.html` liga o manifesto e registra `/sw.js` nos layouts do painel, nas telas de login e na
+página de agendamento. O painel tem um manifesto (`/painel.webmanifest`, escopo `/admin/`) e cada
+estabelecimento outro (`/agendar/{slug}/manifest.webmanifest`), para o cliente que quiser guardar a página de
+agendamento na tela inicial. O service worker é servido na raiz para valer nos dois escopos. Ele não guarda
+páginas: navegação sempre vai ao servidor e, sem rede, cai na página `/offline`; só o CSS, os ícones e essa
+página ficam em cache.
 
 ## Segurança
 

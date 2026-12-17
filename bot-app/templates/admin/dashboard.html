@@ -16,6 +16,22 @@
   </div>
 </div>
 
+{% set link_baixa = '/admin/agendamentos?periodo=baixa' ~ (('&empresa_id=' ~ selected_empresa_id) if selected_empresa_id else '') %}
+{% include 'admin/_aviso_baixa.html' %}
+{% if assinatura and assinatura.avisar and (is_superadmin or usuario_papel == 'admin') %}
+<section class="alert {% if assinatura.codigo == 'vencida' %}alert-danger{% else %}alert-light border{% endif %} d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2" aria-labelledby="titulo-aviso-assinatura">
+  <div>
+    <h2 id="titulo-aviso-assinatura" class="h6 fw-bold mb-1">{% if assinatura.codigo == 'vencida' %}Assinatura vencida{% else %}Teste grátis acabando{% endif %}</h2>
+    <p class="mb-0">
+      {% if assinatura.codigo == 'vencida' %}Sua agenda continua funcionando. Regularize a assinatura para não ter interrupção.
+      {% elif assinatura.dias_restantes == 1 %}Hoje é o último dia do teste grátis.
+      {% else %}Faltam {{ assinatura.dias_restantes }} dias de teste grátis, até {{ assinatura.ate.strftime('%d/%m/%Y') }}.{% endif %}
+    </p>
+  </div>
+  <a class="btn btn-sm btn-outline-dark flex-shrink-0" href="/admin/assinatura{% if is_superadmin and empresa %}?empresa_id={{ empresa.id }}{% endif %}">Ver assinatura</a>
+</section>
+{% endif %}
+
 {% if empresa and status_config %}
 <div class="panel-card p-3 p-lg-4 mb-4 d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3">
   <div>
@@ -42,8 +58,8 @@
 <div class="panel-card p-3 p-lg-4 mb-4">
   <form method="get" action="/admin/dashboard" class="row g-3 align-items-end">
     <div class="col-12 col-lg-5">
-      <label class="form-label">Empresa</label>
-      <select name="empresa_id" class="form-select">
+      <label class="form-label" for="dash-empresa">Empresa</label>
+      <select name="empresa_id" id="dash-empresa" class="form-select">
         <option value="">Todas</option>
         {% for empresa in empresas %}
         <option value="{{ empresa.id }}" {% if selected_empresa_id == empresa.id %}selected{% endif %}>{{ empresa.nome }}</option>
@@ -51,12 +67,12 @@
       </select>
     </div>
     <div class="col-6 col-lg-3">
-      <label class="form-label">De</label>
-      <input type="date" name="data_inicio" class="form-control" value="{{ data_inicio }}" />
+      <label class="form-label" for="dash-inicio">De</label>
+      <input type="date" name="data_inicio" id="dash-inicio" class="form-control" value="{{ data_inicio }}" />
     </div>
     <div class="col-6 col-lg-3">
-      <label class="form-label">Até</label>
-      <input type="date" name="data_fim" class="form-control" value="{{ data_fim }}" />
+      <label class="form-label" for="dash-fim">Até</label>
+      <input type="date" name="data_fim" id="dash-fim" class="form-control" value="{{ data_fim }}" />
     </div>
     <div class="col-12 col-lg-1 d-flex gap-2">
       <button class="btn btn-outline-secondary w-100" type="submit">Filtrar</button>
@@ -67,124 +83,137 @@
   </form>
 </div>
 
-<div class="row g-3 mb-4">
+<ul class="row g-3 mb-4 list-unstyled ps-0">
   {% if is_superadmin %}
-  <div class="col-6 col-xl-3">
-    <div class="metric-card">
+  <li class="col-6 col-xl-3">
+    <div class="metric-card h-100">
       <div class="metric-label">Empresas</div>
       <div class="metric-value">{{ total_empresas }}</div>
       <div class="text-secondary small">{{ empresas_ativas }} ativas</div>
     </div>
-  </div>
+  </li>
   {% endif %}
-  <div class="col-6 col-xl-3">
-    <div class="metric-card">
+  <li class="col-6 col-xl-3">
+    <div class="metric-card h-100">
       <div class="metric-label">Clientes</div>
       <div class="metric-value">{{ total_clientes }}</div>
       <div class="text-secondary small">Cadastrados na agenda</div>
     </div>
-  </div>
-  <div class="col-6 col-xl-3">
-    <div class="metric-card">
+  </li>
+  <li class="col-6 col-xl-3">
+    <div class="metric-card h-100">
       <div class="metric-label">Serviços</div>
       <div class="metric-value">{{ total_servicos }}</div>
       <div class="text-secondary small">Catálogo cadastrado</div>
     </div>
-  </div>
-  <div class="col-6 col-xl-3">
-    <div class="metric-card">
+  </li>
+  <li class="{% if is_superadmin %}col-6{% else %}col-12 col-sm-6{% endif %} col-xl-3">
+    <div class="metric-card h-100">
       <div class="metric-label">Agendamentos</div>
       <div class="metric-value">{{ total_agendamentos }}</div>
       <div class="text-secondary small">{{ atendimentos_dia }} hoje</div>
     </div>
-  </div>
-</div>
+  </li>
+</ul>
 
 <div class="table-card p-3 p-lg-4 mb-4">
   <div class="mb-3">
     <h2 class="h5 mb-1">Indicadores do período</h2>
-    <p class="text-secondary mb-0">{{ data_inicio }} até {{ data_fim }} — <a href="/admin/insights{% if selected_empresa_id %}?empresa_id={{ selected_empresa_id }}{% endif %}">ver insights</a></p>
+    <p class="text-secondary mb-0">{{ periodo_rotulo }} — <a href="/admin/insights{% if selected_empresa_id %}?empresa_id={{ selected_empresa_id }}{% endif %}">ver insights</a></p>
   </div>
-  <div class="row g-3">
-    <div class="col-6 col-xl-3">
-      <div class="metric-card">
+  <ul class="row g-3 list-unstyled ps-0 mb-0">
+    <li class="col-6 col-xl-3">
+      <div class="metric-card h-100">
         <div class="metric-label">Agendamentos realizados</div>
         <div class="metric-value">{{ metricas.agendamentos_realizados }}</div>
       </div>
-    </div>
-    <div class="col-6 col-xl-3">
-      <div class="metric-card">
+    </li>
+    <li class="col-6 col-xl-3">
+      <div class="metric-card h-100">
         <div class="metric-label">Cancelamentos</div>
         <div class="metric-value">{{ metricas.cancelamentos }}</div>
       </div>
-    </div>
-    <div class="col-6 col-xl-3">
-      <div class="metric-card">
+    </li>
+    <li class="col-6 col-xl-3">
+      <div class="metric-card h-100">
+        <div class="metric-label">Taxa de faltas</div>
+        {% if metricas.concluidos + metricas.faltas %}
+        <div class="metric-value">{{ '%.0f'|format(metricas.taxa_falta * 100) }}%</div>
+        <div class="text-secondary small">{{ metricas.faltas }} {{ 'falta' if metricas.faltas == 1 else 'faltas' }} entre os atendimentos com baixa</div>
+        {% else %}
+        <div class="metric-value">-</div>
+        <div class="text-secondary small">Nenhum atendimento com baixa</div>
+        {% endif %}
+      </div>
+    </li>
+    <li class="col-6 col-xl-3">
+      <div class="metric-card h-100">
         <div class="metric-label">Serviço mais solicitado</div>
         <div class="metric-value h4">{{ metricas.servico_mais_solicitado or '-' }}</div>
       </div>
-    </div>
-    <div class="col-6 col-xl-3">
-      <div class="metric-card">
+    </li>
+    <li class="col-6 col-xl-3">
+      <div class="metric-card h-100">
         <div class="metric-label">Horário mais solicitado</div>
         <div class="metric-value">{{ metricas.horario_mais_solicitado or '-' }}</div>
       </div>
-    </div>
-    <div class="col-6 col-xl-3">
-      <div class="metric-card">
+    </li>
+    <li class="col-6 col-xl-3">
+      <div class="metric-card h-100">
         <div class="metric-label">Dia mais movimentado</div>
-        <div class="metric-value h4">{{ metricas.dia_semana_mais_movimentado or '-' }}</div>
+        <div class="metric-value h5">{{ metricas.dia_semana_mais_movimentado or '-' }}</div>
       </div>
-    </div>
-    <div class="col-6 col-xl-3">
-      <div class="metric-card">
+    </li>
+    <li class="col-6 col-xl-3">
+      <div class="metric-card h-100">
         <div class="metric-label">Clientes novos</div>
         <div class="metric-value">{{ metricas.clientes_novos }}</div>
       </div>
-    </div>
-    <div class="col-6 col-xl-3">
-      <div class="metric-card">
+    </li>
+    <li class="col-6 col-xl-3">
+      <div class="metric-card h-100">
         <div class="metric-label">Clientes recorrentes</div>
         <div class="metric-value">{{ metricas.clientes_recorrentes }}</div>
       </div>
-    </div>
-  </div>
+    </li>
+  </ul>
 </div>
 
 <div class="table-card p-3 p-lg-4">
   <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
-      <h2 class="h5 mb-1">Agendamentos recentes</h2>
+      <h2 id="titulo-recentes" class="h5 mb-1">Agendamentos recentes</h2>
       <p class="text-secondary mb-0">Últimos movimentos do sistema.</p>
     </div>
     <a href="/admin/agendamentos" class="btn btn-sm btn-outline-secondary">Ver todos</a>
   </div>
-  <div class="table-responsive">
+  <div class="table-responsive" tabindex="0" role="region" aria-labelledby="titulo-recentes">
     <table class="table align-middle mb-0">
+      <caption class="visually-hidden">Últimos agendamentos</caption>
       <thead>
         <tr>
-          <th>Empresa</th>
-          <th>Cliente</th>
-          <th>Serviço</th>
-          <th>Data</th>
-          <th>Status</th>
+          {% if is_superadmin %}<th scope="col">Empresa</th>{% endif %}
+          <th scope="col">Cliente</th>
+          <th scope="col">Serviço</th>
+          <th scope="col">Data</th>
+          <th scope="col">Situação</th>
         </tr>
       </thead>
       <tbody>
         {% for agendamento in agendamentos %}
         <tr>
-          <td>{{ agendamento.empresa_nome }}</td>
+          {% if is_superadmin %}<td>{{ agendamento.empresa_nome }}</td>{% endif %}
           <td>
             <div class="fw-semibold">{{ agendamento.cliente_nome or 'Sem nome' }}</div>
             <div class="text-secondary small">{{ agendamento.cliente_telefone }}</div>
           </td>
           <td>{{ agendamento.servico_nome }}</td>
           <td>{{ agendamento.data_hora.strftime('%d/%m/%Y %H:%M') }}</td>
-          <td><span class="badge text-bg-light border">{{ agendamento.status }}</span></td>
+          <td><span class="badge {{ status_classe(agendamento.status) }}">{{ status_rotulo(agendamento.status) }}</span></td>
         </tr>
         {% else %}
         <tr>
-          <td colspan="5" class="text-center text-secondary py-4">Nenhum agendamento encontrado.</td>
+          <td colspan="{{ 5 if is_superadmin else 4 }}" class="text-center text-secondary py-4">Nenhum agendamento encontrado.</td>
         </tr>
         {% endfor %}
       </tbody>

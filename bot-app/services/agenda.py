@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 
 from sqlalchemy.orm import joinedload
 
-from core.models import Agendamento, ClienteFinal, Empresa, Profissional, Servico
+from core.models import STATUS_AGENDAMENTO, STATUS_ATIVOS, STATUS_SEM_ATENDIMENTO, Agendamento, ClienteFinal, Empresa, Profissional, Servico
 from core.tempo import agora_local, agora_utc
 
 DEFAULT_HORARIO_ABERTURA = time(8, 0)
@@ -186,18 +186,22 @@ def _intervalo_agendamento(agendamento: Agendamento, servico: Servico | None = N
     return inicio, fim
 
 
-def _conflicta(inicio: datetime, fim: datetime, bloqueio_inicio: datetime, bloqueio_fim: datetime, buffer_minutos: int) -> bool:
+def _conflicta(
+    inicio: datetime, fim: datetime, bloqueio_inicio: datetime, bloqueio_fim: datetime, buffer_minutos: int
+) -> bool:
     margem = timedelta(minutes=buffer_minutos)
     return not (fim <= bloqueio_inicio - margem or inicio >= bloqueio_fim + margem)
 
 
-def _agendamentos_em_janela(db, empresa_id: int, inicio: datetime, fim: datetime, ignorar_agendamento_id: int | None = None) -> list[Agendamento]:
+def _agendamentos_em_janela(
+    db, empresa_id: int, inicio: datetime, fim: datetime, ignorar_agendamento_id: int | None = None
+) -> list[Agendamento]:
     query = (
         db.query(Agendamento)
         .options(joinedload(Agendamento.servico))
         .filter(
             Agendamento.empresa_id == empresa_id,
-            Agendamento.status != "cancelado",
+            Agendamento.status.notin_(STATUS_SEM_ATENDIMENTO),
             Agendamento.data_hora < fim,
             Agendamento.data_hora >= inicio,
         )
@@ -385,7 +389,9 @@ def validar_agendamento(
     fim_em = inicio_em + duracao
 
     if inicio_em < _agora(empresa):
-        return ValidacaoAgendamento(False, "Esse horário já passou. Escolha um horário futuro.", sugestoes(_agora(empresa)))
+        return ValidacaoAgendamento(
+            False, "Esse horário já passou. Escolha um horário futuro.", sugestoes(_agora(empresa))
+        )
 
     if inicio_em < inicio_dia or fim_em > fim_dia:
         return ValidacaoAgendamento(
@@ -395,7 +401,9 @@ def validar_agendamento(
         )
 
     if _cruza_almoco(inicio_em, fim_em, empresa):
-        return ValidacaoAgendamento(False, "Esse horário cai no intervalo de almoço. Escolha outro horário.", sugestoes(inicio_em))
+        return ValidacaoAgendamento(
+            False, "Esse horário cai no intervalo de almoço. Escolha outro horário.", sugestoes(inicio_em)
+        )
 
     agendamentos = _agendamentos_em_janela(
         db,
@@ -488,7 +496,6 @@ def agendar_servico(
     origem: str = "painel",
     observacao: str | None = None,
     pelo_painel: bool = False,
-
 ) -> tuple[Agendamento | None, ValidacaoAgendamento]:
     """Valida e grava o agendamento, criando o cliente pelo telefone se for novo."""
     argumentos = {"profissional_id": profissional_id, "pelo_painel": pelo_painel}
@@ -582,6 +589,50 @@ def cancelar_agendamento(db, agendamento: Agendamento, motivo: str | None = None
     db.commit()
     db.refresh(agendamento)
     return agendamento
+
+
+def alterar_situacao(
+    db, agendamento: Agendamento, status: str, motivo_cancelamento: str = "Cancelado pela equipe"
+) -> str | None:
+    """Muda a situação de um agendamento pelo painel. Devolve a mensagem de erro, ou None se gravou.
+
+    - "faltou" e "concluido" só depois que o horário começou (não dá para faltar no futuro);
+    - reativar um cancelado não pode criar dois clientes no mesmo horário e deixa de contar como cancelamento.
+    """
+    if status not in STATUS_AGENDAMENTO:
+        return "Situação inválida."
+    if status == agendamento.status:
+        return None
+
+    agora = _agora(agendamento.empresa)
+    if status in ("faltou", "concluido") and agendamento.data_hora > agora:
+        rotulo = STATUS_AGENDAMENTO[status].lower()
+        return f"Só dá para marcar como {rotulo} depois do horário do atendimento."
+
+    reativando = agendamento.status == "cancelado"
+    if reativando and status in STATUS_ATIVOS and agendamento.data_hora > agora:
+        validacao = validar_agendamento(
+            db,
+            agendamento.empresa,
+            agendamento.servico,
+            agendamento.data_hora,
+            ignorar_agendamento_id=agendamento.id,
+            profissional_id=agendamento.profissional_id,
+            pelo_painel=True,
+        )
+        if not validacao.ok:
+            return f"Não dá para reativar: {validacao.mensagem}"
+
+    agendamento.status = status
+    if status == "cancelado":
+        agendamento.cancelado_em = agora_utc()
+        agendamento.motivo_cancelamento = agendamento.motivo_cancelamento or motivo_cancelamento
+    elif reativando:
+        agendamento.cancelado_em = None
+        agendamento.motivo_cancelamento = None
+    db.commit()
+    return None
+
 
 def dia_aberto(empresa: Empresa, dia: date) -> bool:
     """O estabelecimento atende nesse dia (dia da semana de funcionamento e sem folga marcada)."""

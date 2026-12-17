@@ -1,0 +1,131 @@
+{% extends 'admin/base.html' %}
+{% macro selo(situacao) %}<span class="badge {% if situacao.codigo == 'ativa' %}text-bg-success{% elif situacao.codigo == 'teste' %}badge-soft{% else %}text-bg-danger{% endif %}">{{ situacao.rotulo }}</span>{% endmacro %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-10 col-xl-8">
+    <div class="mb-4">
+      <h1 class="section-title mb-1">Assinatura</h1>
+      <p class="text-secondary mb-0" style="max-width: 65ch">Plano único, sem limite de profissionais, com todos os recursos.</p>
+    </div>
+
+    {% if is_superadmin %}
+    <form method="get" action="/admin/assinatura" class="panel-card p-3 p-lg-4 mb-4">
+      <div class="row g-3 align-items-end">
+        <div class="col-12 col-md-8">
+          <label class="form-label" for="assinatura-empresa">Empresa</label>
+          <select name="empresa_id" id="assinatura-empresa" class="form-select">
+            <option value="">Escolha uma empresa</option>
+            {% for e in empresas %}<option value="{{ e.id }}" {% if selected_empresa_id == e.id %}selected{% endif %}>{{ e.nome }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-12 col-md-auto">
+          <button class="btn btn-outline-secondary" type="submit">Ver assinatura</button>
+        </div>
+      </div>
+    </form>
+    {% endif %}
+
+    {% if empresa %}
+    <section class="panel-card p-3 p-lg-4 mb-4" aria-labelledby="titulo-situacao">
+      <h2 id="titulo-situacao" class="h5 mb-2">Situação<span class="visually-hidden">:</span> {{ selo(situacao) }}</h2>
+      {% if is_superadmin %}<p class="text-secondary small mb-2">{{ empresa.nome }}</p>{% endif %}
+      <p class="mb-0">
+        {% if situacao.codigo == 'teste' %}
+        O teste grátis vai até {{ situacao.ate.strftime('%d/%m/%Y') }}: {% if situacao.dias_restantes == 1 %}hoje é o último dia{% else %}faltam {{ situacao.dias_restantes }} dias{% endif %}.
+        {% elif situacao.codigo == 'ativa' %}
+        Assinatura paga até {{ situacao.ate.strftime('%d/%m/%Y') }}.
+        {% elif situacao.ate %}
+        A assinatura está vencida. O último dia coberto foi {{ situacao.ate.strftime('%d/%m/%Y') }}.
+        {% else %}
+        A assinatura está vencida.
+        {% endif %}
+      </p>
+    </section>
+
+    <section class="panel-card p-3 p-lg-4 mb-4" aria-labelledby="titulo-assinar">
+      <h2 id="titulo-assinar" class="h5 mb-2">Como assinar</h2>
+      <p class="fs-3 fw-bold mb-2">{{ preco_mensal }} <span class="fs-6 fw-normal text-secondary">por mês</span></p>
+      <p class="text-secondary" style="max-width: 65ch">
+        O pagamento online chega em breve. Por enquanto, a assinatura é feita direto com a equipe Vempra.
+        Se assinar agora, o período pago vai de {{ proximo_periodo[0].strftime('%d/%m/%Y') }} a {{ proximo_periodo[1].strftime('%d/%m/%Y') }}:
+        começa depois do que já está coberto, então você não perde dias.
+      </p>
+      {% if link_contato %}
+      {% set nova_aba = link_contato.lower().startswith('https://') %}
+      <a class="btn btn-brand" href="{{ link_contato }}" {% if nova_aba %}target="_blank" rel="noopener noreferrer"{% endif %}>Falar com a equipe Vempra{% if nova_aba %}<span class="visually-hidden"> (abre em nova aba)</span>{% endif %}</a>
+      {% else %}
+      <div class="alert alert-light border mb-0">Para assinar, fale com a equipe Vempra pelo mesmo canal em que você recebeu o acesso.</div>
+      {% endif %}
+    </section>
+
+    {% if is_superadmin %}
+    <section class="panel-card p-3 p-lg-4 mb-4" aria-labelledby="titulo-registrar">
+      <h2 id="titulo-registrar" class="h5 mb-1">Registrar pagamento recebido</h2>
+      <p class="text-secondary small mb-3">Só a equipe Vempra vê este formulário. O período começa depois do que já está coberto.</p>
+      <form method="post" action="/admin/assinatura/pagamentos" class="row g-3 align-items-start" id="form-pagamento">
+        <input type="hidden" name="empresa_id" value="{{ empresa.id }}" />
+        <input type="hidden" name="chave" value="{{ chave_pagamento }}" />
+        <div class="col-6 col-md-2">
+          <label class="form-label" for="pagamento-meses">Meses</label>
+          <input type="number" name="meses" id="pagamento-meses" class="form-control" min="1" max="{{ maximo_meses }}" step="1" value="1" required aria-describedby="ajuda-meses" />
+          <div id="ajuda-meses" class="form-text">De 1 a {{ maximo_meses }}.</div>
+        </div>
+        <div class="col-6 col-md-3">
+          <label class="form-label" for="pagamento-valor">Valor recebido (R$)</label>
+          <input type="text" inputmode="decimal" name="valor" id="pagamento-valor" class="form-control" value="{{ valor_em_reais(preco_mensal_centavos)[3:] }}" required aria-describedby="ajuda-valor" />
+          <div id="ajuda-valor" class="form-text">Com vírgula, como 19,90.</div>
+        </div>
+        <div class="col-12 col-md-4">
+          <label class="form-label" for="pagamento-observacao">Observação (opcional)</label>
+          <input type="text" name="observacao" id="pagamento-observacao" class="form-control" placeholder="Ex.: Pix recebido em 17/12" />
+        </div>
+        <div class="col-12 col-md-auto pt-md-4 mt-md-2">
+          <button type="submit" class="btn btn-brand">Registrar pagamento</button>
+        </div>
+      </form>
+      <script>
+        document.getElementById("form-pagamento").addEventListener("submit", (evento) => {
+          evento.submitter && (evento.submitter.disabled = true);
+        });
+      </script>
+    </section>
+    {% endif %}
+
+    <section class="table-card p-3 p-lg-4" aria-labelledby="titulo-pagamentos">
+      <h2 id="titulo-pagamentos" class="h5 mb-3">Pagamentos</h2>
+      {% if pagamentos %}
+      <div class="table-responsive" tabindex="0" role="region" aria-label="Tabela de pagamentos">
+        <table class="table align-middle mb-0">
+          <caption class="visually-hidden">Pagamentos da assinatura, do mais recente para o mais antigo</caption>
+          <thead>
+            <tr>
+              <th scope="col">Período</th>
+              <th scope="col">Valor</th>
+              <th scope="col">Forma</th>
+              {% if is_superadmin %}<th scope="col">Observação</th>{% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in pagamentos %}
+            <tr>
+              <td class="text-nowrap">{{ p.periodo_inicio.strftime('%d/%m/%Y') }} a {{ p.periodo_fim.strftime('%d/%m/%Y') }}</td>
+              <td class="text-nowrap">{{ valor_em_reais(p.valor_centavos) }}</td>
+              <td>{{ meios_pagamento.get(p.meio, p.meio) }}</td>
+              {% if is_superadmin %}<td>{{ p.observacao or '-' }}</td>{% endif %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="text-secondary mb-0">Nenhum pagamento registrado ainda.</p>
+      {% endif %}
+    </section>
+    {% elif is_superadmin %}
+    <p class="text-secondary">Escolha uma empresa para ver a assinatura e registrar pagamentos.</p>
+    {% else %}
+    <p class="text-secondary">Cadastre o seu estabelecimento em <a href="/admin/configurar">Minha agenda</a> para começar o teste grátis.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

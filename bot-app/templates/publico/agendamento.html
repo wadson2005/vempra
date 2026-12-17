@@ -24,11 +24,23 @@
     <dd class="col-8 mb-0">
       {% if agendamento.status == 'cancelado' %}<span class="badge text-bg-secondary">Cancelado</span>
       {% elif agendamento.status == 'concluido' %}<span class="badge text-bg-success">Concluído</span>
-      {% elif agendamento.status == 'confirmado' %}<span class="badge text-bg-success">Confirmado</span>
-      {% else %}<span class="badge text-bg-primary">Agendado</span>{% endif %}
+      {% elif agendamento.status == 'faltou' %}<span class="badge text-bg-secondary">Não compareceu</span>
+      {% elif agendamento.status == 'confirmado' %}<span class="badge text-bg-primary">Confirmado</span>
+      {% else %}<span class="badge text-bg-info">Agendado</span>{% endif %}
     </dd>
   </dl>
 </div>
+
+{% if link_google_agenda and not remarcar %}
+<section aria-labelledby="titulo-calendario" class="vp-card p-3 p-md-4 mb-4">
+  <h2 id="titulo-calendario" class="h6 fw-bold mb-1">Adicionar à agenda do celular</h2>
+  <p class="small vp-muted mb-2">O seu celular avisa 2 horas antes do horário.</p>
+  <div class="d-grid d-sm-flex gap-2">
+    <a href="{{ link_google_agenda }}" class="btn btn-outline-brand" target="_blank" rel="noopener noreferrer"><span class="visually-hidden">Adicionar ao </span>Google Agenda<span class="visually-hidden"> (abre em nova aba)</span></a>
+    <a href="{{ base }}/calendario.ics" class="btn btn-outline-brand" download>iPhone e outros calendários<span class="visually-hidden"> (baixa o arquivo do evento)</span></a>
+  </div>
+</section>
+{% endif %}
 
 {% if remarcar %}
 <section aria-labelledby="titulo-remarcar" class="mb-4">
@@ -77,7 +89,7 @@
 {% elif pode_alterar %}
 <div class="d-grid d-sm-flex gap-2 mb-4">
   <a href="{{ base }}/remarcar" class="btn btn-brand">Remarcar</a>
-  <details class="flex-grow-1">
+  <details>
     <summary class="btn btn-outline-danger w-100">Cancelar agendamento</summary>
     <form method="post" action="{{ base }}/cancelar" class="vp-card p-3 mt-2">
       <p class="mb-2">Tem certeza? O horário fica livre para outra pessoa.</p>

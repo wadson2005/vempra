@@ -13,12 +13,12 @@
     <p class="text-secondary small mb-3">Enviados por e-mail. Cada empresa ativa pelo próprio painel (Minha agenda &rarr; Lembretes por e-mail).</p>
     <div class="row g-3">
       <div class="col-6 col-lg-3">
-        <label class="form-label">Antecedência (horas)</label>
-        <input type="number" name="lembrete_antecedencia_horas" class="form-control" min="1" step="1" value="{{ config.lembrete_antecedencia_horas }}" required />
+        <label class="form-label" for="cfg-lembrete_antecedencia_horas">Antecedência (horas)</label>
+        <input type="number" name="lembrete_antecedencia_horas" id="cfg-lembrete_antecedencia_horas" class="form-control" min="1" step="1" value="{{ config.lembrete_antecedencia_horas }}" required />
       </div>
       <div class="col-6 col-lg-3">
-        <label class="form-label">Intervalo de verificação (min)</label>
-        <input type="number" name="lembrete_intervalo_minutos" class="form-control" min="1" step="1" value="{{ config.lembrete_intervalo_minutos }}" required />
+        <label class="form-label" for="cfg-lembrete_intervalo_minutos">Intervalo de verificação (min)</label>
+        <input type="number" name="lembrete_intervalo_minutos" id="cfg-lembrete_intervalo_minutos" class="form-control" min="1" step="1" value="{{ config.lembrete_intervalo_minutos }}" required />
       </div>
     </div>
   </div>
@@ -28,16 +28,27 @@
     <p class="text-secondary small mb-3">Usado na recuperação de senha do painel e, para as empresas que ativarem o canal, no lembrete de agendamento por e-mail.</p>
     <div class="row g-3">
       <div class="col-12 col-lg-4">
-        <label class="form-label">Chave de API do Resend</label>
-        <input type="password" name="resend_api_key" class="form-control" placeholder="{% if resend_api_key_configurada %}•••••••• (já configurada — deixe em branco para manter){% else %}Nenhuma chave configurada{% endif %}" autocomplete="new-password" />
+        <label class="form-label" for="cfg-resend_api_key">Chave de API do Resend</label>
+        <input type="password" name="resend_api_key" id="cfg-resend_api_key" class="form-control" placeholder="{% if resend_api_key_configurada %}•••••••• (já configurada — deixe em branco para manter){% else %}Nenhuma chave configurada{% endif %}" autocomplete="new-password" />
       </div>
       <div class="col-12 col-lg-4">
-        <label class="form-label">E-mail remetente</label>
-        <input type="email" name="email_from_endereco" class="form-control" value="{{ config.email_from_endereco or '' }}" placeholder="lembretes@seudominio.com" />
+        <label class="form-label" for="cfg-email_from_endereco">E-mail remetente</label>
+        <input type="email" name="email_from_endereco" id="cfg-email_from_endereco" class="form-control" value="{{ config.email_from_endereco or '' }}" placeholder="lembretes@seudominio.com" />
       </div>
       <div class="col-12 col-lg-4">
-        <label class="form-label">Nome do remetente (opcional)</label>
-        <input type="text" name="email_from_nome" class="form-control" value="{{ config.email_from_nome or '' }}" placeholder="Vempra" />
+        <label class="form-label" for="cfg-email_from_nome">Nome do remetente (opcional)</label>
+        <input type="text" name="email_from_nome" id="cfg-email_from_nome" class="form-control" value="{{ config.email_from_nome or '' }}" placeholder="Vempra" />
+      </div>
+    </div>
+  </div>
+
+  <div class="panel-card p-3 p-lg-4 mb-4">
+    <h2 class="h5 mb-1">Assinatura</h2>
+    <p id="ajuda-link-contato" class="text-secondary small mb-3" style="max-width: 65ch">Enquanto não há pagamento online, o botão "Falar com a equipe Vempra" da tela Assinatura leva a este link. Aceita https (por exemplo, wa.me ou link de pagamento), mailto: ou tel:.</p>
+    <div class="row g-3">
+      <div class="col-12 col-lg-8">
+        <label class="form-label" for="assinatura-link-contato">Link de contato para assinar</label>
+        <input type="text" name="assinatura_link_contato" id="assinatura-link-contato" class="form-control" aria-describedby="ajuda-link-contato" pattern="(https://|mailto:|tel:).+" title="Comece com https://, mailto: ou tel:" value="{{ config.assinatura_link_contato or '' }}" placeholder="https://wa.me/55..." />
       </div>
     </div>
   </div>

@@ -4,6 +4,61 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Unreleased]
 
+### Alterado: página inicial com preço e recursos
+
+- A página inicial mostra o preço (R$ 19,90 por mês, sem limite de profissionais) e os 14 dias de teste grátis,
+  no topo, numa seção própria (`/#precos`) e nas perguntas frequentes. Valores vêm das constantes da assinatura.
+- Nova seção de recursos: lembrete por e-mail, horário na agenda do celular do cliente, controle de faltas,
+  clientes inativos, painel como aplicativo e acessibilidade.
+- Região principal (`main`) nas páginas do site e correção da rolagem lateral do topo em telas de 375 pixels.
+
+### Adicionado: painel e página de agendamento instaláveis no celular
+
+- Manifesto do painel (`/painel.webmanifest`) e um por estabelecimento (`/agendar/{slug}/manifest.webmanifest`),
+  ícones de 192 e 512 pixels (inclusive versão recortável) e service worker em `/sw.js`. Instalado, o painel abre
+  em tela cheia direto na agenda.
+- Sem internet, o aplicativo instalado mostra a página "Sem conexão" (`/offline`). Nenhuma página com dados de
+  clientes ou do painel fica guardada no aparelho.
+- "Minha agenda" explica como instalar no Android e no iPhone.
+
+### Adicionado: base da assinatura do Vempra
+
+- Plano único de R$ 19,90 por mês, sem limite de profissionais. Toda empresa nova ganha 14 dias de teste grátis;
+  as já existentes ganham os 14 dias a partir da atualização.
+- Tela **Assinatura** (menu Mais): situação (teste grátis, ativa ou vencida), como assinar e pagamentos. O
+  superadmin registra pagamentos recebidos; o período pago começa depois do que já está coberto.
+- Aviso no início do painel, para quem administra a empresa, nos últimos 7 dias de teste e com a assinatura
+  vencida. Por enquanto nada é bloqueado por falta de pagamento.
+- Lista de empresas com a situação da assinatura; link de contato para assinar em Configurações da plataforma.
+
+### Adicionado: baixa de atendimentos, taxa de faltas e "Adicionar à agenda"
+
+- Nova situação **Faltou**. Na agenda do painel, o período **Dar baixa** lista os atendimentos dos últimos 30 dias
+  cujo horário já passou e continuam como agendado ou confirmado, com os botões **Compareceu** e **Faltou**.
+  Agenda e dashboard avisam quantos estão sem baixa.
+- "Faltou" e "Concluído" só podem ser marcados depois do horário do atendimento. A regra de mudança de situação
+  saiu da rota e foi para `services/agenda.alterar_situacao`.
+- Dashboard: card **Taxa de faltas** (faltas entre os atendimentos com baixa) e insight de faltas dos últimos 30
+  dias.
+- Página do cliente e e-mail de confirmação: **Adicionar à agenda do celular**, com link do Google Agenda e arquivo
+  `.ics` (`/agendamento/{token}/calendario.ics`) com alarme 2 horas antes. Horários convertidos para UTC a partir
+  do fuso da empresa.
+
+### Corrigido
+
+- Excluir uma empresa não apagava os profissionais dela (no PostgreSQL a exclusão podia falhar).
+- Configurações da plataforma: rótulos ligados aos campos (o leitor de tela não lia o nome de cada campo).
+- Página pública: o texto do botão "Remarcar" ficava quase invisível (a cor dos links pintava os botões); o
+  "Cancelar agendamento" não atingia o contraste mínimo.
+- Reativar um agendamento cancelado continuava contando como cancelamento nos indicadores.
+- Dashboard e ficha do cliente mostravam a situação crua ("concluido"); agora mostram o rótulo com a cor certa.
+- Depois de mudar a situação, o aviso da ação anterior podia reaparecer, porque o endereço de volta o carregava.
+- Acessibilidade do painel: link "Pular para o conteúdo", navegação principal nomeada, aviso de sucesso ou erro
+  recebe o foco e entra no título da página (o leitor de tela anuncia depois de cada ação), campos do filtro do
+  dashboard com rótulo, indicadores e agenda como listas, tabela de agendamentos recentes alcançável por teclado,
+  controles de cada atendimento com o nome do cliente e o horário no nome acessível, contorno de foco com mais
+  contraste.
+
 ### Removido: atendimento por WhatsApp, bot e IA
 
 O Vempra passa a ser só agenda online (página de agendamento + painel).
