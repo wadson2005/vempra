@@ -15,8 +15,12 @@
         --muted: #5f6f85;
         --brand: #0f766e;
         --brand-strong: #0b5a54;
-        --accent: #0f766e;
+        --brand-soft: rgba(15, 118, 110, 0.1);
         --border: #d9e3ef;
+      }
+
+      html {
+        scroll-padding-top: 5rem;
       }
 
       body {
@@ -29,27 +33,64 @@
         color: var(--brand);
       }
 
-      .site-nav {
-        background: rgba(255, 255, 255, 0.92);
-        backdrop-filter: blur(8px);
+      :focus-visible {
+        outline: 3px solid var(--text);
+        outline-offset: 2px;
+      }
+
+      .btn:focus-visible,
+      .nav-link:focus-visible,
+      .accordion-button:focus-visible {
+        box-shadow: none;
+        outline: 3px solid var(--text);
+        outline-offset: 2px;
+      }
+
+      footer :focus-visible {
+        outline-color: #fff;
+      }
+
+      .site-header {
+        background: var(--surface);
         border-bottom: 1px solid var(--border);
       }
 
-      .btn-brand {
-        background: var(--brand);
-        color: #fff;
-        border-color: var(--brand);
+      .site-header .navbar-brand {
+        color: var(--text);
       }
 
-      .btn-brand:hover {
-        background: var(--brand-strong);
-        color: #fff;
+      .site-header .nav-link {
+        color: var(--text);
+      }
+
+      .btn-brand {
+        --bs-btn-color: #fff;
+        --bs-btn-bg: var(--brand);
+        --bs-btn-border-color: var(--brand);
+        --bs-btn-hover-color: #fff;
+        --bs-btn-hover-bg: var(--brand-strong);
+        --bs-btn-hover-border-color: var(--brand-strong);
+        --bs-btn-active-color: #fff;
+        --bs-btn-active-bg: var(--brand-strong);
+        --bs-btn-active-border-color: var(--brand-strong);
+      }
+
+      .btn-outline-brand {
+        --bs-btn-color: var(--brand-strong);
+        --bs-btn-bg: var(--surface);
+        --bs-btn-border-color: var(--brand);
+        --bs-btn-hover-color: var(--brand-strong);
+        --bs-btn-hover-bg: var(--brand-soft);
+        --bs-btn-hover-border-color: var(--brand-strong);
+        --bs-btn-active-color: var(--brand-strong);
+        --bs-btn-active-bg: var(--brand-soft);
+        --bs-btn-active-border-color: var(--brand-strong);
       }
 
       .hero-section {
         background:
-          radial-gradient(circle at top left, rgba(15, 61, 100, 0.12), transparent 30%),
-          radial-gradient(circle at bottom right, rgba(15, 118, 110, 0.1), transparent 26%),
+          radial-gradient(circle at top left, rgba(15, 118, 110, 0.06), transparent 30%),
+          radial-gradient(circle at 90% 60%, rgba(15, 118, 110, 0.08), transparent 20%),
           linear-gradient(180deg, #eef3f9 0%, #f7f9fc 60%, var(--bg) 100%);
       }
 
@@ -59,13 +100,16 @@
         font-size: clamp(2.2rem, 4.5vw, 3.4rem);
       }
 
-      .step-card,
-      .beneficio-card {
+      .step-card {
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 1rem;
         box-shadow: 0 12px 30px rgba(15, 23, 42, 0.05);
         height: 100%;
+      }
+
+      .recurso-card {
+        border-top: 4px solid var(--brand);
       }
 
       .step-number {
@@ -75,13 +119,18 @@
         width: 2.5rem;
         height: 2.5rem;
         border-radius: 999px;
-        background: rgba(15, 61, 100, 0.1);
-        color: var(--brand);
+        background: var(--brand-soft);
+        color: var(--brand-strong);
         font-weight: 800;
       }
 
       .section-muted {
         color: var(--muted);
+      }
+
+      .selo-teste {
+        background: var(--brand-soft);
+        color: var(--brand-strong);
       }
 
       footer {
@@ -93,33 +142,76 @@
         color: #fff;
       }
 
-      .accordion-button:not(.collapsed) {
-        color: var(--brand);
-        background: rgba(15, 61, 100, 0.06);
+      .accordion {
+        --bs-accordion-btn-color: var(--text);
+        --bs-accordion-border-color: var(--border);
+        --bs-accordion-active-color: var(--brand-strong);
+        --bs-accordion-active-bg: var(--brand-soft);
       }
 
-      .accordion-button:focus {
-        box-shadow: 0 0 0 0.25rem rgba(15, 61, 100, 0.2);
+      .secao-clara {
+        background: var(--surface);
+        border-top: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .plano-card {
+        border: 2px solid var(--brand);
+      }
+
+      .preco-valor {
+        font-size: clamp(2.5rem, 6vw, 3.25rem);
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: var(--text);
+      }
+
+      .lista-plano {
+        max-width: 22rem;
+      }
+
+      .lista-plano li {
+        padding-left: 1.75rem;
+        position: relative;
+        margin-bottom: 0.5rem;
+      }
+
+      .lista-plano li::before {
+        content: "";
+        position: absolute;
+        left: 0.35rem;
+        top: 0.3rem;
+        width: 0.45rem;
+        height: 0.8rem;
+        border: solid var(--brand);
+        border-width: 0 3px 3px 0;
+        transform: rotate(45deg);
       }
     </style>
   </head>
   <body>
-    <nav class="navbar navbar-expand-md site-nav sticky-top">
-      <div class="container py-2">
-        <a class="navbar-brand fw-bold" href="/">vempra</a>
-        <div class="d-flex gap-2">
-          <a href="/admin/login" class="btn btn-outline-secondary btn-sm">Entrar</a>
-          <a href="/onboarding" class="btn btn-brand btn-sm">Criar minha conta</a>
+    <a href="#conteudo" class="visually-hidden-focusable">Pular para o conteúdo</a>
+    <header class="site-header sticky-top">
+      <nav class="navbar navbar-expand-md" aria-label="Principal">
+        <div class="container py-2">
+          <a class="navbar-brand fw-bold" href="/" aria-label="Vempra, página inicial">vempra</a>
+          <div class="d-flex align-items-center gap-2">
+            <a href="/#precos" class="nav-link px-2 d-none d-sm-inline">Preço</a>
+            <a href="/admin/login" class="btn btn-outline-brand btn-sm">Entrar</a>
+            <a href="/onboarding" class="btn btn-brand btn-sm">Testar grátis</a>
+          </div>
         </div>
-      </div>
-    </nav>
+      </nav>
+    </header>
 
+    <main id="conteudo" tabindex="-1">
     {% block content %}{% endblock %}
+    </main>
 
     <footer class="py-4 mt-5">
       <div class="container d-flex flex-column flex-md-row justify-content-between align-items-center gap-2 small">
         <span>&copy; Vempra — agenda online para pequenos negócios.</span>
-        <a href="/admin/login">Acesso administrativo</a>
+        <a href="/admin/login" class="d-inline-block py-2">Acesso administrativo</a>
       </div>
     </footer>
 

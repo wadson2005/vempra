@@ -97,7 +97,10 @@ def test_raiz_mostra_landing_para_visitante_anonimo(monkeypatch, tmp_path):
         resposta = client.get("/")
 
     assert resposta.status_code == 200
-    assert "Criar minha conta" in resposta.text
+    assert "Testar grátis" in resposta.text
+    assert 'id="precos"' in resposta.text
+    assert "R$ 19,90" in resposta.text
+    assert "Testar grátis por 14 dias" in resposta.text
 
 
 def test_raiz_redireciona_logado_para_dashboard(monkeypatch, tmp_path):

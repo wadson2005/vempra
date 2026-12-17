@@ -4,6 +4,14 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Unreleased]
 
+### Alterado: página inicial com preço e recursos
+
+- A página inicial mostra o preço (R$ 19,90 por mês, sem limite de profissionais) e os 14 dias de teste grátis,
+  no topo, numa seção própria (`/#precos`) e nas perguntas frequentes. Valores vêm das constantes da assinatura.
+- Nova seção de recursos: lembrete por e-mail, horário na agenda do celular do cliente, controle de faltas,
+  clientes inativos, painel como aplicativo e acessibilidade.
+- Região principal (`main`) nas páginas do site e correção da rolagem lateral do topo em telas de 375 pixels.
+
 ### Adicionado: painel e página de agendamento instaláveis no celular
 
 - Manifesto do painel (`/painel.webmanifest`) e um por estabelecimento (`/agendar/{slug}/manifest.webmanifest`),

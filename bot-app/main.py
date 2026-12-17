@@ -16,11 +16,12 @@ from starlette.templating import Jinja2Templates
 from admin import admin_app
 from core.config import settings
 from core.database import SessionLocal, get_db
-from core.models import UsuarioPainel
+from core.models import DIAS_TESTE_GRATIS, UsuarioPainel
 from publico import manifesto_pwa
 from publico import router as publico_router
 from core.rate_limit import excedeu_limite, ip_do_cliente
 from core.schema import ensure_schema
+from services.assinatura import PRECO_MENSAL_FORMATADO
 from services.configuracoes import obter_configuracao
 from services.lembretes import enviar_lembretes_pendentes
 from services.usuarios import PAPEL_OPERADOR, criar_usuario
@@ -105,7 +106,11 @@ def _autenticar_sessao(request: Request, usuario: UsuarioPainel) -> None:
 async def raiz(request: Request):
     if request.session.get("admin_authenticated"):
         return RedirectResponse(url="/admin/dashboard", status_code=303)
-    return templates.TemplateResponse(request, "site/landing.html", {"request": request})
+    return templates.TemplateResponse(
+        request,
+        "site/landing.html",
+        {"request": request, "preco_mensal": PRECO_MENSAL_FORMATADO, "dias_teste": DIAS_TESTE_GRATIS},
+    )
 
 
 @app.get("/onboarding", response_class=HTMLResponse)
