@@ -17,6 +17,7 @@ from admin import admin_app
 from core.config import settings
 from core.database import SessionLocal, get_db
 from core.models import UsuarioPainel
+from publico import manifesto_pwa
 from publico import router as publico_router
 from core.rate_limit import excedeu_limite, ip_do_cliente
 from core.schema import ensure_schema
@@ -174,6 +175,22 @@ async def onboarding_submit(request: Request, db: Session = Depends(get_db)):
 async def favicon():
     # Navegadores e robôs pedem /favicon.ico mesmo quando a página indica o ícone SVG.
     return FileResponse(BASE_DIR / "static" / "favicon.ico", media_type="image/x-icon", headers={"Cache-Control": "public, max-age=604800"})
+
+
+@app.get("/painel.webmanifest", include_in_schema=False)
+async def painel_manifesto():
+    return manifesto_pwa("Vempra · Painel", "/admin/dashboard", "/admin/", "#0b3b4f", "#f5f7fb")
+
+
+@app.get("/sw.js", include_in_schema=False)
+async def service_worker():
+    # Servido na raiz para valer para o painel e para as páginas de agendamento.
+    return FileResponse(BASE_DIR / "static" / "sw.js", media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/offline", response_class=HTMLResponse, include_in_schema=False)
+async def sem_conexao(request: Request):
+    return templates.TemplateResponse(request, "site/offline.html", {"request": request})
 
 
 @app.get("/healthz")

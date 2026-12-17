@@ -130,7 +130,8 @@ existe. Formulários também ignoram `empresa_id` adulterado.
 | `clientes_finais` | Clientes por empresa, identificados pelo telefone |
 | `agendamentos` | Horário, serviço, profissional, situação (`STATUS_AGENDAMENTO`), origem (`online`/`painel`) |
 | `usuarios_painel` | Login do painel, papel `admin`/`operador` |
-| `configuracao_sistema` | Linha única com lembretes e e-mail |
+| `configuracao_sistema` | Linha única com lembretes, e-mail e link de contato da assinatura |
+| `pagamentos_assinatura` | Pagamentos da assinatura do Vempra por empresa, com o período coberto |
 
 Todas as tabelas de negócio têm `empresa_id`: a mesma base atende várias empresas sem misturar dados.
 
@@ -164,6 +165,29 @@ O pacote `tzdata` garante a base de fusos em qualquer sistema.
 boot: `_add_column_if_missing` para colunas novas, índices com `IF NOT EXISTS` e alguns ajustes só para
 PostgreSQL (`_permitir_usuario_sem_empresa`, `_remover_estruturas_do_whatsapp`). Literais booleanos passam
 por `core/db_compat.sql_bool()`.
+
+## Assinatura do Vempra
+
+Plano único (`PRECO_MENSAL_CENTAVOS` em `core/models.py`). `Empresa.teste_ate` é o último dia do teste grátis
+(14 dias a partir do cadastro; empresas anteriores recebem a data no `ensure_schema`) e
+`Empresa.assinatura_paga_ate` o último dia pago. `services/assinatura.py` calcula a situação no dia local da
+empresa: **ativa** se o pago cobre hoje, **teste** se o teste cobre hoje, senão **vencida**. Nada é bloqueado
+por falta de pagamento; o dashboard avisa nos últimos 7 dias de teste e depois de vencer.
+
+`registrar_pagamento` grava em `pagamentos_assinatura` e estende `assinatura_paga_ate`. O período começa no dia
+seguinte ao que já está coberto (teste ou pagamento anterior), então pagar antes não faz perder dias. Hoje só o
+superadmin registra (`meio="manual"`, `POST /admin/assinatura/pagamentos`). O pagamento online vai usar a mesma
+função com `meio="mercadopago"` e o id do pagamento em `referencia_externa`, que é única: um aviso repetido do
+provedor devolve o registro existente sem estender de novo.
+
+## Aplicativo instalável (PWA)
+
+`templates/_pwa_head.html` liga o manifesto e registra `/sw.js` nos layouts do painel, nas telas de login e na
+página de agendamento. O painel tem um manifesto (`/painel.webmanifest`, escopo `/admin/`) e cada
+estabelecimento outro (`/agendar/{slug}/manifest.webmanifest`), para o cliente que quiser guardar a página de
+agendamento na tela inicial. O service worker é servido na raiz para valer nos dois escopos. Ele não guarda
+páginas: navegação sempre vai ao servidor e, sem rede, cai na página `/offline`; só o CSS, os ícones e essa
+página ficam em cache.
 
 ## Segurança
 

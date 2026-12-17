@@ -5,6 +5,7 @@ from sqlalchemy import inspect, text
 from . import models  # noqa: F401
 from .database import Base, engine
 from .db_compat import sql_bool
+from .models import fim_do_teste_gratis
 from .tempo import FUSO_PADRAO
 
 logger = logging.getLogger(__name__)
@@ -56,8 +57,12 @@ def ensure_schema():
         _add_column_if_missing(conn, "agendamentos", "origem VARCHAR DEFAULT 'painel'")
         _add_column_if_missing(conn, "agendamentos", "observacao VARCHAR")
         _add_column_if_missing(conn, "agendamentos", "criado_em TIMESTAMP")
+        _add_column_if_missing(conn, "empresas", "teste_ate DATE")
+        _add_column_if_missing(conn, "empresas", "assinatura_paga_ate DATE")
+        _add_column_if_missing(conn, "configuracao_sistema", "assinatura_link_contato VARCHAR")
         _criar_indices(conn)
         _backfill_ativado_em(conn)
+        _backfill_teste_gratis(conn)
         _permitir_usuario_sem_empresa(conn)
         _remover_estruturas_do_whatsapp(conn)
 
@@ -92,6 +97,11 @@ def _backfill_ativado_em(conn):
         text("UPDATE empresas SET ativado_em = criado_em WHERE ativo = :ativo AND ativado_em IS NULL"),
         {"ativo": True},
     )
+
+
+def _backfill_teste_gratis(conn):
+    """Empresas de antes da assinatura ganham o teste grátis a partir de hoje. Idempotente: só linhas sem data."""
+    conn.execute(text("UPDATE empresas SET teste_ate = :fim WHERE teste_ate IS NULL"), {"fim": fim_do_teste_gratis()})
 
 
 def _permitir_usuario_sem_empresa(conn):

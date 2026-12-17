@@ -1,0 +1,11 @@
+{# Instalação como aplicativo (PWA). Espera: manifesto (URL do manifesto) e, opcional, cor_tema. #}
+<link rel="manifest" href="{{ manifesto }}" />
+<meta name="theme-color" content="{{ cor_tema or '#0f766e' }}" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<script>
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+  }
+</script>

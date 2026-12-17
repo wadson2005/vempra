@@ -29,6 +29,8 @@ balcão e configuram serviços, horários e equipe.
 - Serviços, profissionais (cada um atende um cliente por vez), horários com almoço e folgas por data, clientes,
   usuários do painel com papéis `admin` e `operador`, métricas, insights e clientes inativos.
 - Pausar a agenda online a qualquer momento.
+- Painel e página de agendamento **instaláveis no celular** (PWA), com página própria quando falta internet.
+- **Assinatura**: teste grátis de 14 dias e plano único mensal; pagamentos registrados pelo superadmin.
 
 **Plataforma**
 - Multiempresa com isolamento por `empresa_id` em todas as consultas; usuários do painel só veem a própria empresa.
@@ -142,13 +144,14 @@ deploy/publicar.sh root@IP-DO-SERVIDOR
 | `/onboarding` | Criação de conta |
 | `/agendar/{slug}` | Página de agendamento do estabelecimento |
 | `/agendamento/{token}` | Link do cliente: ver, remarcar, cancelar |
-| `/admin/...` | Painel (agenda, serviços, profissionais, horários, clientes, usuários, métricas) |
+| `/admin/...` | Painel (agenda, serviços, profissionais, horários, clientes, usuários, métricas, assinatura) |
+| `/painel.webmanifest`, `/sw.js`, `/offline` | Instalação como aplicativo e página sem conexão |
 | `/healthz`, `/readyz` | Saúde do processo e do banco |
 
 ## Limitações conhecidas
 
 - Profissionais compartilham o horário do estabelecimento e fazem todos os serviços (sem escala individual).
-- Sem cobrança/assinatura integrada.
+- Pagamento da assinatura ainda sem integração: o superadmin registra os pagamentos recebidos.
 - E-mails só saem com `RESEND_API_KEY` configurada; sem isso, confirmações ficam só na tela.
 - O limite de tentativas de login fica na memória do processo: o serviço deve rodar com um único worker.
 

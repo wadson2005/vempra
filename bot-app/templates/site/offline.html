@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0f766e" />
+    <title>Sem conexão · Vempra</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+    <link href="/static/vempra.css" rel="stylesheet" />
+    <style>
+      main { max-width: 32rem; margin: 0 auto; padding: 3rem 1.5rem; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
+      h1 { font-size: 1.5rem; margin: 1rem 0 .5rem; }
+      p { line-height: 1.5; }
+      .vp-botao { display: inline-block; margin-top: 1rem; padding: .625rem 1.25rem; border-radius: .5rem; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+    </style>
+  </head>
+  <body class="vp">
+    <main>
+      <img src="/static/favicon.svg" alt="" width="48" height="48" />
+      <h1>Sem conexão com a internet</h1>
+      <p class="vp-muted">Não foi possível abrir a página agora. Confira o Wi-Fi ou os dados móveis e tente de novo.</p>
+      <button type="button" class="vp-botao btn-brand" id="tentar-de-novo">Tentar de novo</button>
+      <p id="status-conexao" role="status" class="vp-muted mt-3"></p>
+    </main>
+    <script>
+      document.getElementById("tentar-de-novo").addEventListener("click", () => {
+        if (navigator.onLine) {
+          location.reload();
+        } else {
+          document.getElementById("status-conexao").textContent = "Ainda sem conexão. Tente de novo em alguns instantes.";
+        }
+      });
+    </script>
+  </body>
+</html>

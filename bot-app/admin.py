@@ -1,10 +1,12 @@
 import hmac
 import logging
+import math
 import re
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
+from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -18,6 +20,9 @@ from core.config import settings
 from core.database import get_db
 from core.models import (
     ORIGENS_AGENDAMENTO,
+    MEIOS_PAGAMENTO,
+    PRECO_MENSAL_CENTAVOS,
+    PagamentoAssinatura,
     STATUS_AGENDAMENTO,
     STATUS_ATIVOS,
     STATUS_SEM_ATENDIMENTO,
@@ -31,6 +36,15 @@ from core.models import (
 from core.rate_limit import excedeu_limite, ip_do_cliente
 from core.tempo import FUSOS_DISPONIVEIS, agora_local, agora_utc
 from integrations.email_client import EmailError, email_configurado, enviar_email
+from services.assinatura import (
+    MAXIMO_MESES_POR_PAGAMENTO,
+    PRECO_MENSAL_FORMATADO,
+    listar_pagamentos,
+    periodo_do_proximo_pagamento,
+    registrar_pagamento,
+    situacao_assinatura,
+    valor_em_reais,
+)
 from services.configuracoes import atualizar_configuracao, obter_configuracao
 from services.metricas import calcular_metricas, contar_sem_baixa, filtros_sem_baixa, gerar_insights, listar_clientes_inativos
 from services.agenda import (
@@ -372,8 +386,8 @@ def _excluir_empresa_em_cascata(db, empresa: Empresa) -> None:
     Existe pra permitir testar o produto de ponta a ponta (cadastrar, usar,
     descadastrar) sem acumular lixo no banco — "desativar" (`Empresa.ativo`)
     não serve pra isso, porque mantém os dados. Ordem de exclusão respeita as
-    FKs: agendamentos primeiro (referenciam cliente/serviço),
-    só depois clientes e serviços.
+    FKs: agendamentos primeiro (referenciam cliente, serviço e profissional),
+    depois clientes, serviços, profissionais e pagamentos da assinatura.
 
     Usuários do painel vinculados a essa empresa não são apagados — ficam sem
     empresa (mesmo estado de quem ainda não cadastrou nenhuma), podem vincular
@@ -384,6 +398,8 @@ def _excluir_empresa_em_cascata(db, empresa: Empresa) -> None:
     db.query(Agendamento).filter(Agendamento.empresa_id == empresa_id).delete(synchronize_session=False)
     db.query(ClienteFinal).filter(ClienteFinal.empresa_id == empresa_id).delete(synchronize_session=False)
     db.query(Servico).filter(Servico.empresa_id == empresa_id).delete(synchronize_session=False)
+    db.query(Profissional).filter(Profissional.empresa_id == empresa_id).delete(synchronize_session=False)
+    db.query(PagamentoAssinatura).filter(PagamentoAssinatura.empresa_id == empresa_id).delete(synchronize_session=False)
     db.query(UsuarioPainel).filter(UsuarioPainel.empresa_id == empresa_id).update(
         {UsuarioPainel.empresa_id: None}, synchronize_session=False
     )
@@ -579,6 +595,7 @@ async def dashboard(request: Request, db: Session = Depends(get_db), _: None = D
     data_inicio, data_fim = _periodo_dashboard(request, empresa)
     metricas_periodo = calcular_metricas(db, empresa_id, data_inicio, data_fim)
     total_sem_baixa = contar_sem_baixa(db, empresa)
+    assinatura = situacao_assinatura(empresa) if empresa else None
 
     status_config = None
     if empresa and not empresa.ativo:
@@ -645,6 +662,7 @@ async def dashboard(request: Request, db: Session = Depends(get_db), _: None = D
             total_servicos=total_servicos,
             total_agendamentos=total_agendamentos,
             total_sem_baixa=total_sem_baixa,
+            assinatura=assinatura,
             atendimentos_dia=atendimentos_dia,
             agendamentos=agendamentos,
             metricas=metricas_periodo,
@@ -678,6 +696,7 @@ async def empresas_list(request: Request, db: Session = Depends(get_db), _: None
             empresas=empresas,
             servicos_count=servicos_count,
             agendamentos_count=agendamentos_count,
+            situacoes={empresa.id: situacao_assinatura(empresa) for empresa in empresas},
         ),
     )
 
@@ -1822,6 +1841,74 @@ async def clientes_inativos_page(request: Request, db: Session = Depends(get_db)
     )
 
 
+def _link_de_contato(valor) -> str | None:
+    """Aceita só links que o navegador abre com segurança (https, mailto ou tel)."""
+    link = (valor or "").strip()
+    return link if link.lower().startswith(("https://", "mailto:", "tel:")) else None
+
+
+# ---------------------------------------------------------------------------
+# Assinatura do Vempra
+# ---------------------------------------------------------------------------
+
+
+@admin_app.get("/assinatura", response_class=HTMLResponse)
+async def assinatura_page(request: Request, db: Session = Depends(get_db), _: None = Depends(require_papel_admin)):
+    empresas, empresa = _base_empresa_contexto(db, request, _query_empresa_id(request))
+    contexto = {"empresas": empresas, "empresa": empresa, "selected_empresa_id": empresa.id if empresa else None}
+    if empresa:
+        inicio, fim = periodo_do_proximo_pagamento(empresa, meses=1)
+        contexto.update(
+            chave_pagamento=uuid4().hex,
+            situacao=situacao_assinatura(empresa),
+            pagamentos=listar_pagamentos(db, empresa.id),
+            proximo_periodo=(inicio, fim),
+        )
+    return templates.TemplateResponse(
+        request,
+        "admin/assinatura.html",
+        page_context(
+            request,
+            title="Assinatura",
+            preco_mensal=PRECO_MENSAL_FORMATADO,
+            preco_mensal_centavos=PRECO_MENSAL_CENTAVOS,
+            maximo_meses=MAXIMO_MESES_POR_PAGAMENTO,
+            meios_pagamento=MEIOS_PAGAMENTO,
+            valor_em_reais=valor_em_reais,
+            link_contato=obter_configuracao(db).assinatura_link_contato,
+            **contexto,
+        ),
+    )
+
+
+@admin_app.post("/assinatura/pagamentos")
+async def assinatura_registrar_pagamento(request: Request, db: Session = Depends(get_db), _: None = Depends(require_superadmin)):
+    form = await request.form()
+    empresa = load_empresa(db, request, parse_optional_int(form.get("empresa_id")) or 0)
+    voltar = f"/admin/assinatura?empresa_id={empresa.id}"
+    meses = parse_optional_int(form.get("meses")) or 0
+    valor = parse_optional_float(form.get("valor"))
+    if not 1 <= meses <= MAXIMO_MESES_POR_PAGAMENTO:
+        return RedirectResponse(url=f"{voltar}&error={quote(f'Informe de 1 a {MAXIMO_MESES_POR_PAGAMENTO} meses.')}", status_code=303)
+    valor_maximo = PRECO_MENSAL_CENTAVOS * MAXIMO_MESES_POR_PAGAMENTO * 10 / 100
+    if not valor or not math.isfinite(valor) or not 0 < valor <= valor_maximo:
+        return RedirectResponse(url=f"{voltar}&error={quote('Informe o valor recebido, como 19,90.')}", status_code=303)
+
+    # A chave do formulário impede que um duplo clique ou um reenvio credite o mesmo pagamento duas vezes.
+    chave = re.sub(r"[^0-9a-f]", "", form.get("chave") or "")[:32]
+    pagamento = registrar_pagamento(
+        db,
+        empresa,
+        valor_centavos=round(valor * 100),
+        meio="manual",
+        meses=meses,
+        referencia_externa=f"manual:{chave}" if chave else None,
+        observacao=parse_optional_str(form.get("observacao")),
+    )
+    mensagem = f"Pagamento registrado. Assinatura paga até {pagamento.periodo_fim:%d/%m/%Y}."
+    return RedirectResponse(url=f"{voltar}&message={quote(mensagem)}", status_code=303)
+
+
 @admin_app.get("/configuracoes", response_class=HTMLResponse)
 async def configuracoes_page(request: Request, db: Session = Depends(get_db), _: None = Depends(require_superadmin)):
     config = obter_configuracao(db)
@@ -1846,7 +1933,11 @@ async def configuracoes_submit(request: Request, db: Session = Depends(get_db), 
         "lembrete_intervalo_minutos": parse_optional_int(form.get("lembrete_intervalo_minutos")) or 15,
         "email_from_endereco": parse_optional_str(form.get("email_from_endereco")),
         "email_from_nome": parse_optional_str(form.get("email_from_nome")),
+        "assinatura_link_contato": _link_de_contato(form.get("assinatura_link_contato")),
     }
+    if (form.get("assinatura_link_contato") or "").strip() and not campos["assinatura_link_contato"]:
+        erro = "O link de contato precisa começar com https://, mailto: ou tel:. Nada foi salvo."
+        return RedirectResponse(url=f"/admin/configuracoes?error={quote(erro)}", status_code=303)
 
     resend_api_key_novo = (form.get("resend_api_key") or "").strip()
     if resend_api_key_novo:

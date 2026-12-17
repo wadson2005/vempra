@@ -4,6 +4,25 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Unreleased]
 
+### Adicionado: painel e página de agendamento instaláveis no celular
+
+- Manifesto do painel (`/painel.webmanifest`) e um por estabelecimento (`/agendar/{slug}/manifest.webmanifest`),
+  ícones de 192 e 512 pixels (inclusive versão recortável) e service worker em `/sw.js`. Instalado, o painel abre
+  em tela cheia direto na agenda.
+- Sem internet, o aplicativo instalado mostra a página "Sem conexão" (`/offline`). Nenhuma página com dados de
+  clientes ou do painel fica guardada no aparelho.
+- "Minha agenda" explica como instalar no Android e no iPhone.
+
+### Adicionado: base da assinatura do Vempra
+
+- Plano único de R$ 19,90 por mês, sem limite de profissionais. Toda empresa nova ganha 14 dias de teste grátis;
+  as já existentes ganham os 14 dias a partir da atualização.
+- Tela **Assinatura** (menu Mais): situação (teste grátis, ativa ou vencida), como assinar e pagamentos. O
+  superadmin registra pagamentos recebidos; o período pago começa depois do que já está coberto.
+- Aviso no início do painel, para quem administra a empresa, nos últimos 7 dias de teste e com a assinatura
+  vencida. Por enquanto nada é bloqueado por falta de pagamento.
+- Lista de empresas com a situação da assinatura; link de contato para assinar em Configurações da plataforma.
+
 ### Adicionado: baixa de atendimentos, taxa de faltas e "Adicionar à agenda"
 
 - Nova situação **Faltou**. Na agenda do painel, o período **Dar baixa** lista os atendimentos dos últimos 30 dias
@@ -19,6 +38,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ### Corrigido
 
+- Excluir uma empresa não apagava os profissionais dela (no PostgreSQL a exclusão podia falhar).
+- Configurações da plataforma: rótulos ligados aos campos (o leitor de tela não lia o nome de cada campo).
 - Página pública: o texto do botão "Remarcar" ficava quase invisível (a cor dos links pintava os botões); o
   "Cancelar agendamento" não atingia o contraste mínimo.
 - Reativar um agendamento cancelado continuava contando como cancelamento nos indicadores.

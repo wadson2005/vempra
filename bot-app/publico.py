@@ -12,8 +12,8 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 from starlette.templating import Jinja2Templates
 
@@ -321,6 +321,36 @@ def _contexto_gestao(request, agendamento: Agendamento, **extra) -> dict:
     }
     contexto.update(extra)
     return contexto
+
+
+def manifesto_pwa(nome: str, inicio: str, escopo: str, cor_tema: str, cor_fundo: str) -> JSONResponse:
+    """Manifesto de aplicativo instalável (PWA): ícone na tela inicial e abertura em tela cheia."""
+    icones = [
+        {"src": "/static/icone-192.png", "sizes": "192x192", "type": "image/png"},
+        {"src": "/static/icone-512.png", "sizes": "512x512", "type": "image/png"},
+        {"src": "/static/icone-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+    ]
+    nome_curto = nome if len(nome) <= 12 else nome[:12].rstrip()
+    conteudo = {
+        "name": nome,
+        "short_name": nome_curto,
+        "lang": "pt-BR",
+        "start_url": inicio,
+        "scope": escopo,
+        "display": "standalone",
+        "theme_color": cor_tema,
+        "background_color": cor_fundo,
+        "icons": icones,
+    }
+    return JSONResponse(conteudo, media_type="application/manifest+json", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@router.get("/agendar/{slug}/manifest.webmanifest", include_in_schema=False)
+async def agendar_manifesto(slug: str, db: Session = Depends(get_db)):
+    empresa = _empresa_por_slug(db, slug)
+    if not empresa:
+        raise HTTPException(status_code=404)
+    return manifesto_pwa(empresa.nome, f"/agendar/{empresa.slug}", f"/agendar/{empresa.slug}", "#0f766e", "#f4f7f8")
 
 
 def _vai_acontecer(agendamento: Agendamento) -> bool:

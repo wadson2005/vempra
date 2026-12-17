@@ -1,8 +1,20 @@
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Index, Integer, String
+from datetime import timedelta
+
+from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import relationship
 
 from .database import Base
-from .tempo import FUSO_PADRAO, agora_utc
+from .tempo import FUSO_PADRAO, agora_local, agora_utc
+
+
+# Assinatura do Vempra (plano único). Ver services/assinatura.py.
+DIAS_TESTE_GRATIS = 14
+PRECO_MENSAL_CENTAVOS = 1990
+
+
+def fim_do_teste_gratis():
+    """Último dia do teste (inclusive), contando hoje no fuso padrão como o primeiro dos DIAS_TESTE_GRATIS."""
+    return agora_local().date() + timedelta(days=DIAS_TESTE_GRATIS - 1)
 
 
 class Empresa(Base):
@@ -29,6 +41,9 @@ class Empresa(Base):
     ativo = Column(Boolean, default=True)
     ativado_em = Column(DateTime, nullable=True)
     lembrete_canal_email = Column(Boolean, default=False)
+    # Últimos dias cobertos (inclusive): teste grátis e período pago da assinatura.
+    teste_ate = Column(Date, default=fim_do_teste_gratis)
+    assinatura_paga_ate = Column(Date)
     criado_em = Column(DateTime, default=agora_utc)
 
     servicos = relationship("Servico", back_populates="empresa")
@@ -141,6 +156,28 @@ class Agendamento(Base):
     cliente_final = relationship("ClienteFinal")
 
 
+class PagamentoAssinatura(Base):
+    """Pagamento da assinatura do Vempra, lançado à mão pelo superadmin ou, no futuro, pelo aviso do
+    Mercado Pago. `referencia_externa` (id do pagamento no provedor) evita registrar o mesmo aviso duas vezes."""
+
+    __tablename__ = "pagamentos_assinatura"
+
+    id = Column(Integer, primary_key=True)
+    empresa_id = Column(Integer, ForeignKey("empresas.id"), nullable=False, index=True)
+    valor_centavos = Column(Integer, nullable=False)
+    meio = Column(String, nullable=False)  # chaves de MEIOS_PAGAMENTO
+    referencia_externa = Column(String, unique=True)
+    periodo_inicio = Column(Date, nullable=False)
+    periodo_fim = Column(Date, nullable=False)
+    observacao = Column(String)
+    registrado_em = Column(DateTime, default=agora_utc)
+
+    empresa = relationship("Empresa")
+
+
+MEIOS_PAGAMENTO = {"manual": "Registrado pela equipe Vempra", "mercadopago": "Mercado Pago"}
+
+
 class ConfiguracaoSistema(Base):
     """Linha única (id=1) com as configurações operacionais editáveis pelo painel.
 
@@ -158,5 +195,8 @@ class ConfiguracaoSistema(Base):
     resend_api_key = Column(String)
     email_from_endereco = Column(String)
     email_from_nome = Column(String)
+
+    # Para onde o cliente vai para assinar enquanto não há pagamento online (WhatsApp, e-mail ou link de pagamento).
+    assinatura_link_contato = Column(String)
 
     atualizado_em = Column(DateTime, default=agora_utc, onupdate=agora_utc)

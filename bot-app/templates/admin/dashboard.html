@@ -18,6 +18,19 @@
 
 {% set link_baixa = '/admin/agendamentos?periodo=baixa' ~ (('&empresa_id=' ~ selected_empresa_id) if selected_empresa_id else '') %}
 {% include 'admin/_aviso_baixa.html' %}
+{% if assinatura and assinatura.avisar and (is_superadmin or usuario_papel == 'admin') %}
+<section class="alert {% if assinatura.codigo == 'vencida' %}alert-danger{% else %}alert-light border{% endif %} d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2" aria-labelledby="titulo-aviso-assinatura">
+  <div>
+    <h2 id="titulo-aviso-assinatura" class="h6 fw-bold mb-1">{% if assinatura.codigo == 'vencida' %}Assinatura vencida{% else %}Teste grátis acabando{% endif %}</h2>
+    <p class="mb-0">
+      {% if assinatura.codigo == 'vencida' %}Sua agenda continua funcionando. Regularize a assinatura para não ter interrupção.
+      {% elif assinatura.dias_restantes == 1 %}Hoje é o último dia do teste grátis.
+      {% else %}Faltam {{ assinatura.dias_restantes }} dias de teste grátis, até {{ assinatura.ate.strftime('%d/%m/%Y') }}.{% endif %}
+    </p>
+  </div>
+  <a class="btn btn-sm btn-outline-dark flex-shrink-0" href="/admin/assinatura{% if is_superadmin and empresa %}?empresa_id={{ empresa.id }}{% endif %}">Ver assinatura</a>
+</section>
+{% endif %}
 
 {% if empresa and status_config %}
 <div class="panel-card p-3 p-lg-4 mb-4 d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3">
