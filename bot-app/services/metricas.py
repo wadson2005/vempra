@@ -6,8 +6,8 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import func
 
-from core.models import Agendamento, ClienteFinal, Empresa, Servico
-from core.tempo import agora_utc
+from core.models import STATUS_ATIVOS, STATUS_SEM_ATENDIMENTO, Agendamento, ClienteFinal, Empresa, Servico
+from core.tempo import agora_local, agora_utc
 
 from .agenda import PERIODOS
 
@@ -25,6 +25,8 @@ class MetricasPeriodo:
     data_fim: datetime
     agendamentos_realizados: int = 0
     cancelamentos: int = 0
+    concluidos: int = 0
+    faltas: int = 0
     clientes_novos: int = 0
     clientes_recorrentes: int = 0
     servico_mais_solicitado: str | None = None
@@ -40,12 +42,20 @@ class MetricasPeriodo:
             return 0.0
         return self.cancelamentos / total_tentado
 
+    @property
+    def taxa_falta(self) -> float:
+        """Faltas entre os atendimentos que já receberam baixa (compareceu ou faltou)."""
+        com_baixa = self.concluidos + self.faltas
+        if not com_baixa:
+            return 0.0
+        return self.faltas / com_baixa
+
 
 def calcular_metricas(db, empresa_id: int | None, data_inicio: datetime, data_fim: datetime) -> MetricasPeriodo:
     agendamentos_realizados = db.query(func.count(Agendamento.id)).filter(
         Agendamento.data_hora >= data_inicio,
         Agendamento.data_hora <= data_fim,
-        Agendamento.status != "cancelado",
+        Agendamento.status.notin_(STATUS_SEM_ATENDIMENTO),
         *_filtro_empresa(Agendamento.empresa_id, empresa_id),
     ).scalar() or 0
 
@@ -55,6 +65,18 @@ def calcular_metricas(db, empresa_id: int | None, data_inicio: datetime, data_fi
         Agendamento.cancelado_em <= data_fim,
         *_filtro_empresa(Agendamento.empresa_id, empresa_id),
     ).scalar() or 0
+
+    contagem_por_status = dict(
+        db.query(Agendamento.status, func.count(Agendamento.id))
+        .filter(
+            Agendamento.data_hora >= data_inicio,
+            Agendamento.data_hora <= data_fim,
+            Agendamento.status.in_(("concluido", "faltou")),
+            *_filtro_empresa(Agendamento.empresa_id, empresa_id),
+        )
+        .group_by(Agendamento.status)
+        .all()
+    )
 
     clientes_novos = db.query(func.count(ClienteFinal.id)).filter(
         ClienteFinal.criado_em >= data_inicio,
@@ -76,7 +98,7 @@ def calcular_metricas(db, empresa_id: int | None, data_inicio: datetime, data_fi
         .filter(
             Agendamento.data_hora >= data_inicio,
             Agendamento.data_hora <= data_fim,
-            Agendamento.status != "cancelado",
+            Agendamento.status.notin_(STATUS_SEM_ATENDIMENTO),
             *_filtro_empresa(Agendamento.empresa_id, empresa_id),
         )
         .all()
@@ -105,6 +127,8 @@ def calcular_metricas(db, empresa_id: int | None, data_inicio: datetime, data_fi
         data_fim=data_fim,
         agendamentos_realizados=agendamentos_realizados,
         cancelamentos=cancelamentos,
+        concluidos=contagem_por_status.get("concluido", 0),
+        faltas=contagem_por_status.get("faltou", 0),
         clientes_novos=clientes_novos,
         clientes_recorrentes=clientes_recorrentes,
         servico_mais_solicitado=servico_mais_solicitado,
@@ -116,14 +140,14 @@ def calcular_metricas(db, empresa_id: int | None, data_inicio: datetime, data_fi
 
 
 def _contar_clientes_recorrentes(db, empresa_id: int | None, data_inicio: datetime, data_fim: datetime) -> int:
-    """Recorrente = cliente que agendou no período e já tinha mais de 1 agendamento (histórico completo, não cancelado)."""
+    """Recorrente = cliente atendido no período que já tinha mais de 1 atendimento (sem cancelados nem faltas)."""
     cliente_ids_periodo = [
         cid
         for (cid,) in db.query(Agendamento.cliente_final_id)
         .filter(
             Agendamento.data_hora >= data_inicio,
             Agendamento.data_hora <= data_fim,
-            Agendamento.status != "cancelado",
+            Agendamento.status.notin_(STATUS_SEM_ATENDIMENTO),
             *_filtro_empresa(Agendamento.empresa_id, empresa_id),
         )
         .distinct()
@@ -134,7 +158,7 @@ def _contar_clientes_recorrentes(db, empresa_id: int | None, data_inicio: dateti
 
     contagens = (
         db.query(Agendamento.cliente_final_id, func.count(Agendamento.id))
-        .filter(Agendamento.cliente_final_id.in_(cliente_ids_periodo), Agendamento.status != "cancelado")
+        .filter(Agendamento.cliente_final_id.in_(cliente_ids_periodo), Agendamento.status.notin_(STATUS_SEM_ATENDIMENTO))
         .group_by(Agendamento.cliente_final_id)
         .all()
     )
@@ -177,6 +201,32 @@ def listar_clientes_inativos(db, empresa_id: int | None, dias: int) -> list[dict
     return resultado
 
 
+# Atendimentos mais antigos que isso sem baixa não aparecem em "Dar baixa": a lista
+# serve para o dia a dia, não para acertar o histórico de antes do recurso existir.
+JANELA_BAIXA_DIAS = 30
+
+
+def filtros_sem_baixa(empresa) -> list:
+    """Atendimentos cujo horário já começou e que continuam como agendado/confirmado."""
+    agora = agora_local(empresa)
+    return [
+        Agendamento.status.in_(STATUS_ATIVOS),
+        Agendamento.data_hora <= agora,
+        Agendamento.data_hora >= agora - timedelta(days=JANELA_BAIXA_DIAS),
+    ]
+
+
+def contar_sem_baixa(db, empresa) -> int:
+    if empresa is None:
+        return 0
+    return (
+        db.query(func.count(Agendamento.id))
+        .filter(Agendamento.empresa_id == empresa.id, *filtros_sem_baixa(empresa))
+        .scalar()
+        or 0
+    )
+
+
 DIAS_INATIVIDADE_INSIGHT = 90
 
 
@@ -198,6 +248,12 @@ def gerar_insights(db, empresa_id: int | None) -> list[str]:
             insights.append(f"O período da tarde concentra {metricas_30d.periodo_tarde_percentual:.0f}% dos atendimentos.")
         else:
             insights.append(f"O período da manhã concentra {100 - metricas_30d.periodo_tarde_percentual:.0f}% dos atendimentos.")
+
+    if metricas_30d.faltas:
+        insights.append(
+            f"{metricas_30d.faltas} {'cliente faltou' if metricas_30d.faltas == 1 else 'clientes faltaram'} nos últimos 30 dias "
+            f"({100 * metricas_30d.taxa_falta:.0f}% dos atendimentos com baixa)."
+        )
 
     clientes_inativos = listar_clientes_inativos(db, empresa_id, DIAS_INATIVIDADE_INSIGHT)
     if clientes_inativos:

@@ -101,6 +101,19 @@ class UsuarioPainel(Base):
 
 ORIGENS_AGENDAMENTO = {"online": "Página de agendamento", "painel": "Painel"}
 
+# Situações do agendamento, na ordem em que aparecem nos filtros e seletores.
+STATUS_AGENDAMENTO = {
+    "agendado": "Agendado",
+    "confirmado": "Confirmado",
+    "concluido": "Concluído",
+    "faltou": "Faltou",
+    "cancelado": "Cancelado",
+}
+# Ainda vão acontecer (ou aconteceram e estão sem baixa): ocupam o horário e recebem lembrete.
+STATUS_ATIVOS = ("agendado", "confirmado")
+# Não viram atendimento: ficam fora dos indicadores e não ocupam o horário.
+STATUS_SEM_ATENDIMENTO = ("cancelado", "faltou")
+
 
 class Agendamento(Base):
     __tablename__ = "agendamentos"
@@ -114,7 +127,7 @@ class Agendamento(Base):
     data_hora = Column(DateTime, nullable=False)
     fim_em = Column(DateTime)
     duracao_minutos = Column(Integer, default=30)
-    status = Column(String, default="agendado")  # agendado, confirmado, concluido, cancelado
+    status = Column(String, default="agendado")  # chaves de STATUS_AGENDAMENTO
     cancelado_em = Column(DateTime)
     motivo_cancelamento = Column(String)
     lembrete_email_enviado_em = Column(DateTime)

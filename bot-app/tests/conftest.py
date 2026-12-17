@@ -32,6 +32,7 @@ APP_MODULES = [
     "core.tempo",
     "services",
     "services.agenda",
+    "services.calendario",
     "services.configuracoes",
     "services.lembretes",
     "services.metricas",

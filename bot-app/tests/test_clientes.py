@@ -144,7 +144,7 @@ def test_detalhe_cliente_mostra_historico_e_isola_por_empresa(monkeypatch, tmp_p
         assert resposta.status_code == 200
         assert "Ana Souza" in resposta.text
         assert "Corte" in resposta.text
-        assert "confirmado" in resposta.text
+        assert "Confirmado" in resposta.text
 
         resposta_outra_empresa = client.get(f"/admin/clientes/{cliente.id}?empresa_id={empresa_b.id}")
         assert resposta_outra_empresa.status_code == 404

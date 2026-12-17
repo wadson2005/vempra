@@ -42,6 +42,28 @@ equipe, o agendamento pode ignorar o "horário já passou" (`pelo_painel=True`),
 - O passo da grade acompanha a duração do serviço mais o intervalo, limitado entre 15 e 30 minutos
   (`passo_da_grade`).
 
+### Situações e baixa
+
+Situações em `core/models.STATUS_AGENDAMENTO`: agendado, confirmado, concluído, faltou e cancelado.
+`STATUS_ATIVOS` (agendado e confirmado) ocupam o horário, recebem lembrete e podem ser alterados pelo cliente.
+A mudança pelo painel passa por `services/agenda.alterar_situacao`: "faltou" e "concluído" só depois do
+horário; reativar um cancelado revalida o conflito e limpa `cancelado_em`.
+
+"Sem baixa" (`services/metricas.filtros_sem_baixa`) é um atendimento ativo cujo horário já começou, nos últimos
+30 dias (`JANELA_BAIXA_DIAS`), para a lista não se encher com o histórico de antes do recurso. A taxa de faltas é
+faltas sobre (concluídos + faltas) no período.
+
+### Adicionar à agenda do celular
+
+`services/calendario.py` gera o `.ics` (RFC 5545: texto escapado, linhas dobradas em 75 bytes, CRLF, alarme 2
+horas antes) e o link do Google Agenda. `data_hora` é convertida do fuso da empresa para UTC. A rota
+`/agendamento/{token}/calendario.ics` usa o mesmo token do autoatendimento e só responde para agendamento ativo
+que ainda não terminou.
+
+O evento leva o link de autoatendimento na descrição (comodidade: remarcar ou cancelar direto da agenda). Quem
+tiver acesso a uma agenda compartilhada do cliente também vê esse link; é uma troca aceita. `SEQUENCE` usa o
+instante da geração, para um `.ics` baixado depois de uma remarcação substituir o evento anterior.
+
 ### Link de autoatendimento
 
 `/agendamento/{id}-{hmac}`, com o HMAC derivado de `SESSION_SECRET_KEY`
@@ -106,7 +128,7 @@ existe. Formulários também ignoram `empresa_id` adulterado.
 | `servicos` | Serviços por empresa (duração, preço, ordem); exclusão lógica |
 | `profissionais` | Equipe por empresa; exclusão lógica |
 | `clientes_finais` | Clientes por empresa, identificados pelo telefone |
-| `agendamentos` | Horário, serviço, profissional, status, origem (`online`/`painel`) |
+| `agendamentos` | Horário, serviço, profissional, situação (`STATUS_AGENDAMENTO`), origem (`online`/`painel`) |
 | `usuarios_painel` | Login do painel, papel `admin`/`operador` |
 | `configuracao_sistema` | Linha única com lembretes e e-mail |
 

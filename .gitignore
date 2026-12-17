@@ -37,3 +37,6 @@ Thumbs.db
 .claude/
 # Ambiente virtual local
 .venv/
+
+# Relatórios da auditoria visual (kit-dev)
+.auditoria-visual/

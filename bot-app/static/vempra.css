@@ -8,6 +8,8 @@
   --vp-surface: #ffffff;
   --vp-border: #dbe4e8;
   --vp-soft: #e7f4f2;
+  --vp-danger: #b02a37;
+  --vp-focus: #b45309;
 }
 
 body.vp {
@@ -16,7 +18,7 @@ body.vp {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
-.vp a { color: var(--vp-brand-strong); }
+.vp a:not(.btn) { color: var(--vp-brand-strong); }
 .vp-muted { color: var(--vp-muted); }
 
 .btn-brand {
@@ -25,6 +27,28 @@ body.vp {
   color: #fff;
 }
 .btn-brand:hover, .btn-brand:focus { background: var(--vp-brand-strong); border-color: var(--vp-brand-strong); color: #fff; }
+.btn-outline-brand {
+  --bs-btn-color: var(--vp-brand-strong);
+  --bs-btn-border-color: var(--vp-brand);
+  --bs-btn-hover-color: #fff;
+  --bs-btn-hover-bg: var(--vp-brand-strong);
+  --bs-btn-hover-border-color: var(--vp-brand-strong);
+  --bs-btn-active-color: #fff;
+  --bs-btn-active-bg: var(--vp-brand-strong);
+  --bs-btn-active-border-color: var(--vp-brand-strong);
+}
+/* O vermelho padrão do Bootstrap (#dc3545) não chega a 4,5:1 sobre o fundo da página pública. */
+.vp .btn-outline-danger {
+  --bs-btn-color: var(--vp-danger);
+  --bs-btn-border-color: var(--vp-danger);
+  --bs-btn-hover-bg: var(--vp-danger);
+  --bs-btn-hover-border-color: var(--vp-danger);
+  --bs-btn-active-bg: var(--vp-danger);
+  --bs-btn-active-border-color: var(--vp-danger);
+}
+.badge-origem { font-size: .75rem; }
+/* Aberto, o seletor de situação desce para uma linha própria em vez de passar da borda. */
+.detalhes-situacao[open] { flex-basis: 100%; }
 
 .vp-card {
   background: var(--vp-surface);
@@ -70,6 +94,7 @@ body.vp {
 .vp-steps { font-size: .85rem; color: var(--vp-muted); }
 .vp-summary dt { font-weight: 500; color: var(--vp-muted); }
 
-:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--vp-focus); outline-offset: 2px; }
+.nav-shell :focus-visible { outline-color: #fbbf24; }
 
 .visually-hidden-focusable:not(:focus):not(:focus-within) { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }

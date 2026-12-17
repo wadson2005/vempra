@@ -4,11 +4,11 @@ import re
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import quote
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import func, or_
+from sqlalchemy import false, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 from starlette.middleware.sessions import SessionMiddleware
@@ -18,6 +18,9 @@ from core.config import settings
 from core.database import get_db
 from core.models import (
     ORIGENS_AGENDAMENTO,
+    STATUS_AGENDAMENTO,
+    STATUS_ATIVOS,
+    STATUS_SEM_ATENDIMENTO,
     Agendamento,
     ClienteFinal,
     Empresa,
@@ -29,16 +32,16 @@ from core.rate_limit import excedeu_limite, ip_do_cliente
 from core.tempo import FUSOS_DISPONIVEIS, agora_local, agora_utc
 from integrations.email_client import EmailError, email_configurado, enviar_email
 from services.configuracoes import atualizar_configuracao, obter_configuracao
-from services.metricas import calcular_metricas, gerar_insights, listar_clientes_inativos
+from services.metricas import calcular_metricas, contar_sem_baixa, filtros_sem_baixa, gerar_insights, listar_clientes_inativos
 from services.agenda import (
     agendar_servico,
+    alterar_situacao,
     datas_indisponiveis,
     dias_funcionamento,
     dias_indisponiveis,
     obter_slots_disponiveis,
     profissionais_ativos,
     reagendar_agendamento,
-    validar_agendamento,
 )
 from publico import preco_formatado
 from services.notificacoes import link_agenda
@@ -238,20 +241,32 @@ def _empresa_query_ids(empresa_id: int | None):
     return int(empresa_id)
 
 
+# Valores antigos ainda presentes em bancos de antes da padronização das situações.
+_STATUS_LEGADOS = {"pendente": "Agendado", "realizado": "Concluído"}
+
+
 def _status_agendamento_rotulo(status: str) -> str:
-    mapa = {
-        "agendado": "Agendado",
-        "confirmado": "Confirmado",
-        "concluido": "Concluído",
-        "cancelado": "Cancelado",
-        "pendente": "Agendado",
-        "realizado": "Concluído",
-    }
-    return mapa.get(status, status.title() if status else "-")
+    return STATUS_AGENDAMENTO.get(status) or _STATUS_LEGADOS.get(status) or (status.title() if status else "-")
 
 
-def _agendamento_status_permitido(status: str) -> bool:
-    return status in {"agendado", "confirmado", "concluido", "cancelado"}
+_STATUS_CLASSE_SELO = {
+    "agendado": "text-bg-info",
+    "confirmado": "text-bg-primary",
+    "concluido": "text-bg-success",
+    "faltou": "text-bg-danger",
+    "cancelado": "text-bg-secondary",
+}
+
+
+def _status_classe_selo(status: str) -> str:
+    return _STATUS_CLASSE_SELO.get(status, "text-bg-light border")
+
+
+templates.env.globals.update(
+    status_rotulo=_status_agendamento_rotulo,
+    status_classe=_status_classe_selo,
+    status_agendamento=STATUS_AGENDAMENTO,
+)
 
 
 def form_namespace(form, **overrides):
@@ -563,6 +578,7 @@ async def dashboard(request: Request, db: Session = Depends(get_db), _: None = D
     empresas, empresa = _base_empresa_contexto(db, request, empresa_id)
     data_inicio, data_fim = _periodo_dashboard(request, empresa)
     metricas_periodo = calcular_metricas(db, empresa_id, data_inicio, data_fim)
+    total_sem_baixa = contar_sem_baixa(db, empresa)
 
     status_config = None
     if empresa and not empresa.ativo:
@@ -578,7 +594,7 @@ async def dashboard(request: Request, db: Session = Depends(get_db), _: None = D
     total_agendamentos = db.query(func.count(Agendamento.id)).filter(*([Agendamento.empresa_id == empresa_id] if empresa_id else [])).scalar() or 0
     atendimentos_dia = db.query(func.count(Agendamento.id)).filter(
         *( [Agendamento.empresa_id == empresa_id] if empresa_id else [] ),
-        Agendamento.status != "cancelado",
+        Agendamento.status.notin_(STATUS_SEM_ATENDIMENTO),
         func.date(Agendamento.data_hora) == agora_local(empresa).date(),
     ).scalar() or 0
     recentes = (
@@ -628,11 +644,13 @@ async def dashboard(request: Request, db: Session = Depends(get_db), _: None = D
             total_clientes=total_clientes,
             total_servicos=total_servicos,
             total_agendamentos=total_agendamentos,
+            total_sem_baixa=total_sem_baixa,
             atendimentos_dia=atendimentos_dia,
             agendamentos=agendamentos,
             metricas=metricas_periodo,
             data_inicio=data_inicio.date().isoformat(),
             data_fim=data_fim.date().isoformat(),
+            periodo_rotulo=f"{data_inicio:%d/%m/%Y} até {data_fim:%d/%m/%Y}",
         ),
     )
 
@@ -1299,7 +1317,7 @@ async def profissional_delete(request: Request, profissional_id: int, db: Sessio
 # Agenda
 # ---------------------------------------------------------------------------
 
-PERIODOS_AGENDA = {"hoje": "Hoje", "proximos": "Próximos", "passados": "Anteriores", "todos": "Todos"}
+PERIODOS_AGENDA = {"hoje": "Hoje", "proximos": "Próximos", "baixa": "Dar baixa", "passados": "Anteriores", "todos": "Todos"}
 
 
 @admin_app.get("/agendamentos", response_class=HTMLResponse)
@@ -1347,6 +1365,9 @@ async def agendamentos_list(request: Request, db: Session = Depends(get_db), _: 
         query = query.filter(Agendamento.data_hora >= inicio_hoje)
     elif periodo == "passados":
         query = query.filter(Agendamento.data_hora < inicio_hoje)
+    elif periodo == "baixa":
+        # Sem empresa escolhida (superadmin) não há um "agora" único: cada empresa tem o seu fuso.
+        query = query.filter(*filtros_sem_baixa(empresa)) if empresa else query.filter(false())
     data_obj = None
     if data:
         try:
@@ -1365,7 +1386,7 @@ async def agendamentos_list(request: Request, db: Session = Depends(get_db), _: 
     if profissional_id:
         query = query.filter(Agendamento.profissional_id == profissional_id)
 
-    ordem = Agendamento.data_hora.desc() if periodo in ("passados", "todos") else Agendamento.data_hora.asc()
+    ordem = Agendamento.data_hora.desc() if periodo in ("passados", "todos", "baixa") else Agendamento.data_hora.asc()
     registros = query.order_by(ordem).limit(500).all()
 
     agendamentos = [
@@ -1382,6 +1403,7 @@ async def agendamentos_list(request: Request, db: Session = Depends(get_db), _: 
             "origem": ORIGENS_AGENDAMENTO.get(item.Agendamento.origem or "painel", item.Agendamento.origem),
             "observacao": item.Agendamento.observacao,
             "futuro": item.Agendamento.data_hora > agora,
+            "sem_baixa": item.Agendamento.status in STATUS_ATIVOS and item.Agendamento.data_hora <= agora,
         }
         for item in registros
     ]
@@ -1405,46 +1427,38 @@ async def agendamentos_list(request: Request, db: Session = Depends(get_db), _: 
             selected_servico_id=servico_id,
             selected_cliente_id=cliente_id,
             selected_profissional_id=profissional_id,
-            status_rotulo=_status_agendamento_rotulo,
+            total_sem_baixa=contar_sem_baixa(db, empresa),
         ),
     )
+
+
+def _voltar_sem_avisos(voltar: str) -> str:
+    """Endereço de volta dentro do painel, sem o aviso da ação anterior (senão ele reaparece)."""
+    partes = urlsplit(voltar)
+    if not partes.path.startswith("/admin/") or partes.scheme or partes.netloc:
+        return "/admin/agendamentos"
+    parametros = [(k, v) for k, v in parse_qsl(partes.query, keep_blank_values=True) if k not in ("message", "error")]
+    return urlunsplit(("", "", partes.path, urlencode(parametros), ""))
 
 
 @admin_app.post("/agendamentos/{agendamento_id}/status")
 async def agendamento_status_submit(request: Request, agendamento_id: int, db: Session = Depends(get_db), _: None = Depends(require_admin)):
     form = await request.form()
     status = (form.get("status") or "").strip()
-    if not _agendamento_status_permitido(status):
+    if status not in STATUS_AGENDAMENTO:
         raise HTTPException(status_code=400, detail="status_invalido")
 
     agendamento = load_agendamento(db, request, agendamento_id)
-    voltar = form.get("voltar") or f"/admin/agendamentos?empresa_id={agendamento.empresa_id}"
-    if not voltar.startswith("/admin/"):
-        voltar = "/admin/agendamentos"
+    voltar = _voltar_sem_avisos(form.get("voltar") or f"/admin/agendamentos?empresa_id={agendamento.empresa_id}")
     separador = "&" if "?" in voltar else "?"
 
-    reativando = agendamento.status == "cancelado" and status in ("agendado", "confirmado")
-    if reativando and agendamento.data_hora > agora_local(agendamento.empresa):
-        # Reativar um cancelado não pode criar dois clientes no mesmo horário.
-        validacao = validar_agendamento(
-            db,
-            agendamento.empresa,
-            agendamento.servico,
-            agendamento.data_hora,
-            ignorar_agendamento_id=agendamento.id,
-            profissional_id=agendamento.profissional_id,
-            pelo_painel=True,
-        )
-        if not validacao.ok:
-            return RedirectResponse(url=f"{voltar}{separador}error={quote('Não dá para reativar: ' + validacao.mensagem)}", status_code=303)
-
-    agendamento.status = status
-    if status == "cancelado":
-        agendamento.cancelado_em = agora_utc()
-        agendamento.motivo_cancelamento = agendamento.motivo_cancelamento or "Cancelado pela equipe"
-    db.commit()
-
-    return RedirectResponse(url=f"{voltar}{separador}message={quote('Agendamento atualizado com sucesso.')}", status_code=303)
+    erro = alterar_situacao(db, agendamento, status)
+    if erro:
+        return RedirectResponse(url=f"{voltar}{separador}error={quote(erro)}", status_code=303)
+    cliente = agendamento.cliente_final.nome or "Cliente"
+    acao = "compareceu" if status == "concluido" else _status_agendamento_rotulo(status).lower()
+    mensagem = f"{cliente}: {acao}."
+    return RedirectResponse(url=f"{voltar}{separador}message={quote(mensagem)}", status_code=303)
 
 
 def _contexto_form_agendamento(request, db, empresa: Empresa, params, agendamento: Agendamento | None = None, **extra):

@@ -18,6 +18,7 @@ from core.security import token_gestao_agendamento
 from integrations.email_client import EmailError, email_configurado, enviar_email
 
 from .agenda import formatar_data_hora
+from .calendario import link_google_agenda
 from .configuracoes import obter_configuracao
 
 logger = logging.getLogger(__name__)
@@ -75,7 +76,13 @@ async def avisar_agendamento(agendamento_id: int, evento: str) -> None:
         if cliente.email:
             corpo = f"Olá {cliente.nome or ''}!\n\n{assunto_cliente} na {empresa.nome}.\n\n{resumo}\n\n"
             if evento != "cancelado":
-                corpo += f"Para remarcar ou cancelar, use este link:\n{link_gestao(agendamento.id)}\n"
+                gestao = link_gestao(agendamento.id)
+                corpo += (
+                    f"Para remarcar ou cancelar, use este link:\n{gestao}\n\n"
+                    f"Adicione à agenda do celular para receber o aviso:\n"
+                    f"Google Agenda: {link_google_agenda(agendamento, gestao)}\n"
+                    f"iPhone e outros calendários: {gestao}/calendario.ics\n"
+                )
             envios.append((cliente.email, f"{assunto_cliente} - {empresa.nome}", corpo))
         if empresa.email:
             corpo = (

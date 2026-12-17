@@ -4,6 +4,32 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Unreleased]
 
+### Adicionado: baixa de atendimentos, taxa de faltas e "Adicionar à agenda"
+
+- Nova situação **Faltou**. Na agenda do painel, o período **Dar baixa** lista os atendimentos dos últimos 30 dias
+  cujo horário já passou e continuam como agendado ou confirmado, com os botões **Compareceu** e **Faltou**.
+  Agenda e dashboard avisam quantos estão sem baixa.
+- "Faltou" e "Concluído" só podem ser marcados depois do horário do atendimento. A regra de mudança de situação
+  saiu da rota e foi para `services/agenda.alterar_situacao`.
+- Dashboard: card **Taxa de faltas** (faltas entre os atendimentos com baixa) e insight de faltas dos últimos 30
+  dias.
+- Página do cliente e e-mail de confirmação: **Adicionar à agenda do celular**, com link do Google Agenda e arquivo
+  `.ics` (`/agendamento/{token}/calendario.ics`) com alarme 2 horas antes. Horários convertidos para UTC a partir
+  do fuso da empresa.
+
+### Corrigido
+
+- Página pública: o texto do botão "Remarcar" ficava quase invisível (a cor dos links pintava os botões); o
+  "Cancelar agendamento" não atingia o contraste mínimo.
+- Reativar um agendamento cancelado continuava contando como cancelamento nos indicadores.
+- Dashboard e ficha do cliente mostravam a situação crua ("concluido"); agora mostram o rótulo com a cor certa.
+- Depois de mudar a situação, o aviso da ação anterior podia reaparecer, porque o endereço de volta o carregava.
+- Acessibilidade do painel: link "Pular para o conteúdo", navegação principal nomeada, aviso de sucesso ou erro
+  recebe o foco e entra no título da página (o leitor de tela anuncia depois de cada ação), campos do filtro do
+  dashboard com rótulo, indicadores e agenda como listas, tabela de agendamentos recentes alcançável por teclado,
+  controles de cada atendimento com o nome do cliente e o horário no nome acessível, contorno de foco com mais
+  contraste.
+
 ### Removido: atendimento por WhatsApp, bot e IA
 
 O Vempra passa a ser só agenda online (página de agendamento + painel).

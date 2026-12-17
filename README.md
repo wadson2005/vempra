@@ -18,12 +18,14 @@ balcão e configuram serviços, horários e equipe.
   realmente livres: expediente, almoço, folgas, intervalo entre atendimentos e agenda de cada profissional.
 - Recebe um link pessoal para **remarcar ou cancelar** sozinho (assinado com HMAC, sem senha). Com e-mail
   informado e o envio configurado, recebe confirmação e lembrete.
+- Pode **adicionar o horário à agenda do celular** (Google Agenda ou arquivo `.ics`), que avisa 2 horas antes.
 
 **Para o dono e a equipe** (painel em `/admin`)
 - Cadastro guiado: conta → estabelecimento → serviços → horários → abrir agenda (exige ao menos um serviço).
   Link da página para copiar ou compartilhar no WhatsApp.
 - Agenda por dia (hoje, próximos, anteriores), filtros, mudança de situação, **novo agendamento** e
   **remarcação** pelo painel com as mesmas regras de conflito.
+- **Dar baixa**: depois do horário, marcar quem compareceu e quem faltou; o dashboard mostra a taxa de faltas.
 - Serviços, profissionais (cada um atende um cliente por vez), horários com almoço e folgas por data, clientes,
   usuários do painel com papéis `admin` e `operador`, métricas, insights e clientes inativos.
 - Pausar a agenda online a qualquer momento.
