@@ -4,6 +4,20 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Unreleased]
 
+### Adicionado: relógio de retorno e "Quem deve voltar"
+
+- Campo "Cliente volta a cada quantos dias" no serviço. Vazio: o serviço não é acompanhado.
+- Com 3 visitas ou mais no mesmo serviço, vale o ritmo do próprio cliente (o valor do meio dos intervalos,
+  entre 7 e 365 dias); com menos, o ciclo do serviço. Também mostra o hábito: dia da semana, turno e profissional.
+- Tela "Quem deve voltar" (menu Mais) em três grupos: passaram da hora, vence esta semana e sumidos há mais
+  tempo (até 180 dias depois do vencimento). Quem já tem horário marcado não aparece. No topo, o valor em
+  atendimentos atrasados, pelo preço de cada serviço.
+- Botão "Convidar pelo WhatsApp": abre o WhatsApp de quem clicou com a mensagem pronta e o link da agenda. Quem
+  envia é a pessoa; não há envio automático.
+- Serviços sem ciclo aparecem na tela com um ciclo sugerido pelo nome (corte 21, barba 15, coloração 45...),
+  aplicado com um clique.
+- Cartão no Início quando há clientes que passaram da hora de voltar.
+
 ### Alterado: baixa automática dos atendimentos
 
 - Ninguém precisa mais marcar quem compareceu. À meia-noite, todo atendimento do dia anterior sem falta marcada

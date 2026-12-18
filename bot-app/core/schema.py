@@ -61,6 +61,7 @@ def ensure_schema():
         _add_column_if_missing(conn, "empresas", f"resumo_diario_email BOOLEAN DEFAULT {sql_bool(True)}")
         _add_column_if_missing(conn, "empresas", "resumo_diario_enviado_em DATE")
         _add_column_if_missing(conn, "agendamentos", f"baixa_automatica BOOLEAN DEFAULT {sql_bool(False)}")
+        _add_column_if_missing(conn, "servicos", "ciclo_retorno_dias INTEGER")
         _add_column_if_missing(conn, "empresas", "assinatura_paga_ate DATE")
         _add_column_if_missing(conn, "configuracao_sistema", "assinatura_link_contato VARCHAR")
         _criar_indices(conn)

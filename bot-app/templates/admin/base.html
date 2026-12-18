@@ -139,7 +139,8 @@
               <li class="nav-item dropdown">
                 <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">Mais</a>
                 <ul class="dropdown-menu">
-                  <li><a class="dropdown-item" href="/admin/clientes-inativos">Clientes inativos</a></li>
+                  <li><a class="dropdown-item {% if caminho.startswith('/admin/retorno') %}active{% endif %}" href="/admin/retorno" {% if caminho.startswith('/admin/retorno') %}aria-current="page"{% endif %}>Quem deve voltar</a></li>
+                  <li><a class="dropdown-item {% if caminho.startswith('/admin/clientes-inativos') %}active{% endif %}" href="/admin/clientes-inativos" {% if caminho.startswith('/admin/clientes-inativos') %}aria-current="page"{% endif %}>Clientes inativos</a></li>
                   <li><a class="dropdown-item" href="/admin/insights">Insights</a></li>
                   {% if is_superadmin or usuario_papel == 'admin' %}
                   <li><hr class="dropdown-divider" /></li>

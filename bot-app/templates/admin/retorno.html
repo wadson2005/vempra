@@ -1,0 +1,101 @@
+{% extends 'admin/base.html' %}
+{% block content %}
+<div class="mb-4">
+  <h1 class="section-title mb-1">Quem deve voltar</h1>
+  <p class="text-secondary mb-0 texto-ajuda">Clientes que já passaram, ou estão chegando, na hora de voltar, pelo ritmo de cada um. Quem já tem horário marcado não aparece.</p>
+</div>
+
+{% if is_superadmin and empresas|length > 1 %}
+<form method="get" action="/admin/retorno" class="panel-card p-3 mb-4 row g-2 align-items-end mx-0">
+  <div class="col-12 col-md-6">
+    <label class="form-label" for="filtro-empresa">Empresa</label>
+    <select name="empresa_id" id="filtro-empresa" class="form-select">
+      <option value="">Escolha uma empresa</option>
+      {% for e in empresas %}<option value="{{ e.id }}" {% if selected_empresa_id == e.id %}selected{% endif %}>{{ e.nome }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-12 col-md-auto"><button type="submit" class="btn btn-outline-secondary">Ver clientes</button></div>
+</form>
+{% endif %}
+
+{% if not empresa %}
+<p class="text-secondary">Escolha uma empresa para ver quem deve voltar.</p>
+{% else %}
+
+{% if lista.valor_em_risco > 0 %}
+<section class="panel-card p-3 mb-4 d-flex flex-column flex-md-row align-items-md-baseline gap-md-3" aria-labelledby="titulo-risco">
+  <h2 id="titulo-risco" class="h6 text-secondary fw-semibold mb-1">Valor em atendimentos atrasados: <span class="d-block d-md-inline fs-3 fw-bold text-body">{{ (lista.valor_em_risco)|reais }}</span></h2>
+  <p class="text-secondary small mb-0">{{ lista.atrasado|length + lista.muito_atrasado|length }} {{ 'cliente passou' if (lista.atrasado|length + lista.muito_atrasado|length) == 1 else 'clientes passaram' }} da hora de voltar. Pelo preço de cada serviço.</p>
+</section>
+{% endif %}
+
+{% if sem_ciclo %}
+<section class="panel-card p-3 p-lg-4 mb-4" aria-labelledby="titulo-sem-ciclo">
+  <h2 id="titulo-sem-ciclo" class="h6 fw-bold mb-1">Serviços sem acompanhamento</h2>
+  <p class="text-secondary small mb-3 texto-ajuda">Diga de quantos em quantos dias o cliente costuma voltar e o Vempra passa a acompanhar quem fez esses serviços.</p>
+  <ul class="list-unstyled mb-0">
+    {% for servico, sugestao in sem_ciclo %}
+    <li class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2 py-2 {% if not loop.last %}border-bottom{% endif %}">
+      <span class="fw-semibold">{{ servico.nome }}</span>
+      {% if is_superadmin or usuario_papel == 'admin' %}
+      <span class="d-flex flex-wrap gap-2">
+        {% if sugestao %}
+        <form method="post" action="/admin/servicos/{{ servico.id }}/ciclo">
+          <input type="hidden" name="dias" value="{{ sugestao }}" />
+          <button type="submit" class="btn btn-sm btn-outline-brand" aria-label="Acompanhar {{ servico.nome }} a cada {{ sugestao }} dias">A cada {{ sugestao }} dias</button>
+        </form>
+        {% endif %}
+        <a class="btn btn-sm btn-outline-secondary" href="/admin/servicos/{{ servico.id }}/editar?voltar=retorno" aria-label="{% if sugestao %}Escolher outro intervalo{% else %}Definir intervalo{% endif %} para {{ servico.nome }}">{% if sugestao %}Outro intervalo{% else %}Definir intervalo{% endif %}</a>
+      </span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% macro grupo(id, titulo, descricao, itens) %}
+<section class="panel-card p-3 p-lg-4 mb-4" aria-labelledby="titulo-{{ id }}">
+  <h2 id="titulo-{{ id }}" class="h5 fw-bold mb-1">{{ titulo }}<span class="visually-hidden">,</span> <span class="badge rounded-pill text-bg-light border fw-semibold align-middle">{{ itens|length }}<span class="visually-hidden"> {{ 'cliente' if itens|length == 1 else 'clientes' }}</span></span></h2>
+  <p class="text-secondary small mb-3">{{ descricao }}</p>
+  {% if itens %}
+  <ul class="list-unstyled mb-0">
+    {% for r in itens %}
+    {% set nome = r.cliente.nome or r.cliente.telefone %}
+    <li class="d-flex flex-column flex-lg-row align-items-lg-center justify-content-between gap-2 py-3 {% if not loop.last %}border-bottom{% endif %}">
+      <div>
+        <h3 class="h6 mb-1"><a class="fw-semibold text-decoration-none d-inline-block py-1" href="/admin/clientes/{{ r.cliente.id }}">{{ nome }}</a></h3>
+        <p class="small mb-1">
+          {{ r.servico.nome }}{% if r.servico.preco %} · {{ (r.servico.preco)|reais }}{% endif %} ·
+          última visita há {{ r.dias_desde_ultima }} {{ 'dia' if r.dias_desde_ultima == 1 else 'dias' }} ({{ r.ultima_visita.strftime('%d/%m') }})
+        </p>
+        <p class="small text-secondary mb-0">
+          {% if r.dias_atraso > 0 %}Passou {{ r.dias_atraso }} {{ 'dia' if r.dias_atraso == 1 else 'dias' }} da hora{% elif r.dias_atraso == 0 %}Vence hoje{% else %}Vence em {{ -r.dias_atraso }} {{ 'dia' if r.dias_atraso == -1 else 'dias' }}{% endif %}.
+          Volta a cada {{ r.ciclo_dias }} dias{% if r.ritmo_proprio %}, pelo ritmo do próprio cliente{% else %}, pelo padrão do serviço{% endif %}.
+          {% if r.habito %}Costuma vir {{ r.habito }}.{% endif %}
+        </p>
+      </div>
+      {% set convite = link_convite(r) %}
+      <div class="d-grid d-lg-block flex-shrink-0">
+        {% if convite %}
+        <a class="btn btn-brand" href="{{ convite }}" target="_blank" rel="noopener noreferrer">Convidar pelo WhatsApp<span class="visually-hidden"> {{ nome }} (abre em nova aba)</span></a>
+        {% else %}
+        <p class="small mb-0">Telefone incompleto. <a href="/admin/clientes/{{ r.cliente.id }}">Corrija no cadastro<span class="visually-hidden"> de {{ nome }}</span></a> para convidar.</p>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="text-secondary mb-0">Ninguém por aqui agora.</p>
+  {% endif %}
+</section>
+{% endmacro %}
+
+{{ grupo('atrasado', 'Passaram da hora', 'Já deviam ter voltado. Um convite agora costuma trazer de volta.', lista.atrasado) }}
+{{ grupo('em-breve', 'Vence esta semana', 'Ainda dá tempo de garantir o horário antes de vencer.', lista.em_breve) }}
+{{ grupo('muito-atrasado', 'Sumidos há mais tempo', 'Passaram de dois ciclos sem voltar. Vale um convite caprichado.', lista.muito_atrasado) }}
+
+<p class="small text-secondary">Quer a lista de todos os clientes sem visita há meses, inclusive de serviços não acompanhados? <a href="/admin/clientes-inativos?empresa_id={{ empresa.id }}">Ver clientes inativos</a>.</p>
+{% endif %}
+{% endblock %}

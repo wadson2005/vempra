@@ -69,6 +69,17 @@ O cliente também ajuda: o lembrete traz "Confirmo" e "Não vou conseguir ir", q
 abre o cancelamento. A "Taxa de faltas" é faltas sobre (concluídos + faltas) no período: falta não
 marcada conta como atendimento.
 
+### Relógio de retorno
+
+`services/retorno.py` calcula, na hora, quem deve voltar. Usa os atendimentos realizados ("concluído", ou ativos de
+hoje que já começaram) de serviços com `ciclo_retorno_dias`, agrupados por cliente e serviço. Com 3 visitas ou
+mais, o ciclo é a mediana dos intervalos em dias (intervalos de 0 dia não contam), limitada entre 7 e 365; com
+menos, o ciclo do serviço. Cliente com horário futuro ativo fica de fora; cada cliente aparece uma vez, pelo
+serviço mais atrasado. Grupos: vence em até 6 dias ("em breve"), atrasado até um ciclo, e "muito atrasado" até
+`ATRASO_MAXIMO_DIAS` (180) depois do vencimento. O hábito (dia da semana, turno, profissional) é o valor mais
+frequente das visitas. O convite pelo WhatsApp é só um link `wa.me` com texto pronto: nada é enviado pelo servidor.
+`sugerir_ciclo` propõe um ciclo pelo nome do serviço; `POST /admin/servicos/{id}/ciclo` aplica (só papel admin).
+
 ### Adicionar à agenda do celular
 
 `services/calendario.py` gera o `.ics` (RFC 5545: texto escapado, linhas dobradas em 75 bytes, CRLF, alarme 2
@@ -141,7 +152,7 @@ existe. Formulários também ignoram `empresa_id` adulterado.
 | Tabela | Papel |
 |---|---|
 | `empresas` | Estabelecimento: identidade, horários, fuso, se a agenda está aberta |
-| `servicos` | Serviços por empresa (duração, preço, ordem); exclusão lógica |
+| `servicos` | Serviços por empresa (duração, preço, ordem, ciclo de retorno); exclusão lógica |
 | `profissionais` | Equipe por empresa; exclusão lógica |
 | `clientes_finais` | Clientes por empresa, identificados pelo telefone |
 | `agendamentos` | Horário, serviço, profissional, situação (`STATUS_AGENDAMENTO`), origem (`online`/`painel`) |

@@ -63,6 +63,8 @@ class Servico(Base):
     descricao = Column(String)
     duracao_minutos = Column(Integer, default=30)
     preco = Column(Float)
+    # De quantos em quantos dias o cliente costuma voltar para este serviço; vazio: não acompanhar.
+    ciclo_retorno_dias = Column(Integer)
     ordem_exibicao = Column(Integer, default=0)
     ativo = Column(Boolean, default=True)
     excluido_em = Column(DateTime)
