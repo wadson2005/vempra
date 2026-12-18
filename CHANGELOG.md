@@ -4,6 +4,21 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Unreleased]
 
+### Alterado: baixa automática dos atendimentos
+
+- Ninguém precisa mais marcar quem compareceu. À meia-noite, todo atendimento do dia anterior sem falta marcada
+  vira "Concluído" sozinho, com a marca "baixa automática" na agenda.
+- Resumo do dia por e-mail para o dono, depois do fechamento, com um link "Faltou" em cada atendimento. O link
+  funciona sem login, pede confirmação antes de gravar, permite desfazer e vale por 7 dias. Liga e desliga em
+  Minha agenda, Lembretes e resumo do dia (ligado por padrão).
+- O lembrete ao cliente traz "Confirmo" e "Não vou conseguir ir"; a página do agendamento ganhou o bloco "Vai
+  comparecer?".
+- Saíram o aviso "Dar baixa" do Início e o botão "Compareceu". O período da agenda virou "Marcar faltas", e o
+  indicador "Taxa de faltas" mostra quantas faltas houve entre os horários que já passaram.
+- A baixa automática olha só os últimos 30 dias, para não reescrever o histórico antigo. O resumo do dia vem
+  ligado por padrão também para as empresas que já existiam e têm e-mail cadastrado.
+- Situações "Agendado" e "Confirmado" e os botões de risco passaram para as cores da marca.
+
 ### Alterado: página inicial com preço e recursos
 
 - A página inicial mostra o preço (R$ 19,90 por mês, sem limite de profissionais) e os 14 dias de teste grátis,

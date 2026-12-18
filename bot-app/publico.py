@@ -21,16 +21,18 @@ from core.config import settings
 from core.database import get_db
 from core.models import STATUS_ATIVOS, Agendamento, ClienteFinal, Empresa, Servico
 from core.rate_limit import excedeu_limite, ip_do_cliente
-from core.security import id_do_token_gestao
+from core.security import id_do_token_falta, id_do_token_gestao
 from core.tempo import agora_local
 from services.agenda import (
     agendar_servico,
+    alterar_situacao,
     cancelar_agendamento,
     dia_aberto,
     obter_slots_disponiveis,
     profissionais_ativos,
     reagendar_agendamento,
 )
+from services.baixa import pode_marcar_falta_pelo_link
 from services.calendario import gerar_ics, link_google_agenda
 from services.notificacoes import avisar_agendamento, link_gestao
 from services.texto_utils import normalizar_telefone, telefone_valido
@@ -307,10 +309,17 @@ def _pode_alterar(agendamento: Agendamento) -> bool:
     return agendamento.status in STATUS_ATIVOS and agendamento.data_hora > agora_local(agendamento.empresa)
 
 
+TITULOS_GESTAO = {
+    "confirmado": "Presença confirmada",
+    "cancelado": "Agendamento cancelado",
+    "remarcado": "Agendamento remarcado",
+}
+
+
 def _contexto_gestao(request, agendamento: Agendamento, **extra) -> dict:
     contexto = {
         "request": request,
-        "title": f"Seu agendamento - {agendamento.empresa.nome}",
+        "title": f"{TITULOS_GESTAO.get(request.query_params.get('msg'), 'Seu agendamento')} - {agendamento.empresa.nome}",
         "empresa": agendamento.empresa,
         "agendamento": agendamento,
         "pode_alterar": _pode_alterar(agendamento),
@@ -318,6 +327,7 @@ def _contexto_gestao(request, agendamento: Agendamento, **extra) -> dict:
         "token": request.path_params["token"],
         "novo": request.query_params.get("novo") == "1",
         "mensagem": request.query_params.get("msg"),
+        "resposta": request.query_params.get("resposta"),
     }
     contexto.update(extra)
     return contexto
@@ -392,6 +402,19 @@ async def agendamento_cancelar(request: Request, token: str, background: Backgro
     return RedirectResponse(url=f"/agendamento/{token}", status_code=303)
 
 
+@router.post("/agendamento/{token}/confirmar")
+async def agendamento_confirmar(request: Request, token: str, db: Session = Depends(get_db)):
+    """O cliente avisa que vai comparecer (botão "Confirmo" do lembrete)."""
+    agendamento = _agendamento_por_token(db, token)
+    if not agendamento:
+        return _pagina_indisponivel(request)
+    if _pode_alterar(agendamento) and agendamento.status == "agendado":
+        agendamento.status = "confirmado"
+        db.commit()
+        return RedirectResponse(url=f"/agendamento/{token}?msg=confirmado", status_code=303)
+    return RedirectResponse(url=f"/agendamento/{token}", status_code=303)
+
+
 @router.get("/agendamento/{token}/remarcar", response_class=HTMLResponse)
 async def agendamento_remarcar_pagina(request: Request, token: str, db: Session = Depends(get_db)):
     agendamento = _agendamento_por_token(db, token)
@@ -451,3 +474,52 @@ async def agendamento_remarcar(request: Request, token: str, background: Backgro
 
     background.add_task(avisar_agendamento, agendamento.id, "remarcado")
     return RedirectResponse(url=f"/agendamento/{token}?msg=remarcado", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# Link "Faltou" do resumo do dia: o dono marca a falta sem entrar no painel.
+# O GET só mostra a pergunta (leitores de e-mail abrem links sozinhos); quem grava é o POST.
+# ---------------------------------------------------------------------------
+
+
+def _agendamento_por_token_falta(db, token: str) -> Agendamento | None:
+    agendamento_id = id_do_token_falta(token, settings.session_secret_key)
+    if agendamento_id is None:
+        return None
+    return db.query(Agendamento).filter(Agendamento.id == agendamento_id).first()
+
+
+def _pagina_falta(request: Request, token: str, agendamento: Agendamento, **extra):
+    contexto = {
+        "request": request,
+        "title": ("Falta registrada" if agendamento.status == "faltou" else "Marcar falta") + f" - {agendamento.empresa.nome}",
+        "empresa": agendamento.empresa,
+        "agendamento": agendamento,
+        "token": token,
+        "valido": pode_marcar_falta_pelo_link(agendamento, agora_local(agendamento.empresa)),
+        "mensagem": request.query_params.get("msg"),
+    }
+    contexto.update(extra)
+    return templates.TemplateResponse(request, "publico/falta.html", contexto)
+
+
+@router.get("/falta/{token}", response_class=HTMLResponse)
+async def falta_pagina(request: Request, token: str, db: Session = Depends(get_db)):
+    agendamento = _agendamento_por_token_falta(db, token)
+    if not agendamento:
+        return _pagina_indisponivel(request)
+    return _pagina_falta(request, token, agendamento)
+
+
+@router.post("/falta/{token}")
+async def falta_marcar(request: Request, token: str, db: Session = Depends(get_db)):
+    agendamento = _agendamento_por_token_falta(db, token)
+    if not agendamento:
+        return _pagina_indisponivel(request)
+    form = await request.form()
+    desfazer = form.get("acao") == "desfazer"
+    if pode_marcar_falta_pelo_link(agendamento, agora_local(agendamento.empresa)):
+        novo = "concluido" if desfazer else "faltou"
+        if alterar_situacao(db, agendamento, novo) is None:
+            return RedirectResponse(url=f"/falta/{token}?msg={'desfeito' if desfazer else 'marcado'}", status_code=303)
+    return RedirectResponse(url=f"/falta/{token}", status_code=303)

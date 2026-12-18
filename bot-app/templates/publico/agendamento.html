@@ -9,27 +9,55 @@
 </div>
 {% elif mensagem == 'cancelado' %}
 <div class="alert alert-secondary" role="status">Seu agendamento foi cancelado.</div>
+{% elif mensagem == 'confirmado' %}
+<div class="alert alert-success" role="status">Presença confirmada. Até lá!</div>
 {% elif mensagem == 'remarcado' %}
 <div class="alert alert-success" role="status">Pronto! Seu agendamento foi remarcado.</div>
 {% endif %}
 
 <h1 class="h4 fw-bold mb-3">Seu agendamento</h1>
-<div class="vp-card p-3 p-md-4 mb-3">
+<div class="vp-card p-3 p-md-4 mb-4">
   <dl class="vp-summary row mb-0">
-    <dt class="col-4">Serviço</dt><dd class="col-8">{{ agendamento.servico.nome }}</dd>
-    <dt class="col-4">Quando</dt><dd class="col-8">{{ data_por_extenso(agendamento.data_hora.date()) }}, às {{ agendamento.data_hora.strftime('%H:%M') }}</dd>
-    {% if agendamento.profissional %}<dt class="col-4">Profissional</dt><dd class="col-8">{{ agendamento.profissional.nome }}</dd>{% endif %}
-    {% if empresa.endereco %}<dt class="col-4">Onde</dt><dd class="col-8">{{ empresa.endereco }}</dd>{% endif %}
-    <dt class="col-4">Situação</dt>
-    <dd class="col-8 mb-0">
+    <dt class="col-4 col-md-3">Serviço</dt><dd class="col-8 col-md-9">{{ agendamento.servico.nome }}</dd>
+    <dt class="col-4 col-md-3">Quando</dt><dd class="col-8 col-md-9">{{ data_por_extenso(agendamento.data_hora.date()) }}, às {{ agendamento.data_hora.strftime('%H:%M') }}</dd>
+    {% if agendamento.profissional %}<dt class="col-4 col-md-3">Profissional</dt><dd class="col-8 col-md-9">{{ agendamento.profissional.nome }}</dd>{% endif %}
+    {% if empresa.endereco %}<dt class="col-4 col-md-3">Onde</dt><dd class="col-8 col-md-9">{{ empresa.endereco }}</dd>{% endif %}
+    <dt class="col-4 col-md-3">Situação</dt>
+    <dd class="col-8 col-md-9 mb-0">
       {% if agendamento.status == 'cancelado' %}<span class="badge text-bg-secondary">Cancelado</span>
-      {% elif agendamento.status == 'concluido' %}<span class="badge text-bg-success">Concluído</span>
-      {% elif agendamento.status == 'faltou' %}<span class="badge text-bg-secondary">Não compareceu</span>
-      {% elif agendamento.status == 'confirmado' %}<span class="badge text-bg-primary">Confirmado</span>
-      {% else %}<span class="badge text-bg-info">Agendado</span>{% endif %}
+      {% elif agendamento.status == 'concluido' %}<span class="badge badge-concluido">Concluído</span>
+      {% elif agendamento.status == 'faltou' %}<span class="badge badge-faltou">Não compareceu</span>
+      {% elif agendamento.status == 'confirmado' %}<span class="badge badge-confirmado">Confirmado</span>
+      {% else %}<span class="badge badge-agendado">Agendado</span>{% endif %}
     </dd>
   </dl>
 </div>
+
+{% if pode_alterar and agendamento.status == 'agendado' and not remarcar and resposta != 'nao-vou' %}
+<section aria-labelledby="titulo-presenca" class="vp-card p-3 p-md-4 mb-4">
+  <h2 id="titulo-presenca" class="h6 fw-bold mb-1">Vai comparecer?</h2>
+  <p class="small vp-muted mb-2">{% if resposta == 'confirmo' %}Falta só um toque: confirme abaixo.{% else %}Confirme com um toque. Se não puder vir, cancele para liberar o horário para outra pessoa.{% endif %}</p>
+  <div class="d-grid d-sm-flex gap-2">
+    <form method="post" action="{{ base }}/confirmar">
+      <button type="submit" class="btn btn-brand w-100">Confirmo presença</button>
+    </form>
+    <a href="{{ base }}?resposta=nao-vou#cancelar" class="btn btn-outline-danger">Não vou conseguir ir</a>
+  </div>
+</section>
+{% endif %}
+
+{% if pode_alterar and agendamento.status in ('agendado', 'confirmado') and not remarcar and resposta == 'nao-vou' %}
+<section id="cancelar" aria-labelledby="titulo-cancelar" class="vp-card p-3 p-md-4 mb-4">
+  <h2 id="titulo-cancelar" class="h6 fw-bold mb-1">Cancelar este horário?</h2>
+  <p class="small vp-muted mb-2">O horário fica livre para outra pessoa.</p>
+  <div class="d-grid d-sm-flex gap-2">
+    <form method="post" action="{{ base }}/cancelar">
+      <button type="submit" class="btn btn-danger w-100">Sim, cancelar</button>
+    </form>
+    <a href="{{ base }}" class="btn btn-outline-brand">Vou comparecer, voltar</a>
+  </div>
+</section>
+{% endif %}
 
 {% if link_google_agenda and not remarcar %}
 <section aria-labelledby="titulo-calendario" class="vp-card p-3 p-md-4 mb-4">
@@ -87,8 +115,9 @@
 </section>
 
 {% elif pode_alterar %}
-<div class="d-grid d-sm-flex gap-2 mb-4">
-  <a href="{{ base }}/remarcar" class="btn btn-brand">Remarcar</a>
+<div class="d-grid d-sm-flex align-items-sm-start gap-2 mb-4">
+  <a href="{{ base }}/remarcar" class="btn {% if (agendamento.status == 'agendado') or resposta == 'nao-vou' %}btn-outline-brand{% else %}btn-brand{% endif %}">Remarcar</a>
+  {% if resposta != 'nao-vou' %}
   <details>
     <summary class="btn btn-outline-danger w-100">Cancelar agendamento</summary>
     <form method="post" action="{{ base }}/cancelar" class="vp-card p-3 mt-2">
@@ -96,6 +125,7 @@
       <button type="submit" class="btn btn-danger">Sim, cancelar</button>
     </form>
   </details>
+  {% endif %}
 </div>
 {% endif %}
 

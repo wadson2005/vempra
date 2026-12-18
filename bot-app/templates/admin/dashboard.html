@@ -16,8 +16,6 @@
   </div>
 </div>
 
-{% set link_baixa = '/admin/agendamentos?periodo=baixa' ~ (('&empresa_id=' ~ selected_empresa_id) if selected_empresa_id else '') %}
-{% include 'admin/_aviso_baixa.html' %}
 {% if assinatura and assinatura.avisar and (is_superadmin or usuario_papel == 'admin') %}
 <section class="alert {% if assinatura.codigo == 'vencida' %}alert-danger{% else %}alert-light border{% endif %} d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2" aria-labelledby="titulo-aviso-assinatura">
   <div>
@@ -139,10 +137,10 @@
         <div class="metric-label">Taxa de faltas</div>
         {% if metricas.concluidos + metricas.faltas %}
         <div class="metric-value">{{ '%.0f'|format(metricas.taxa_falta * 100) }}%</div>
-        <div class="text-secondary small">{{ metricas.faltas }} {{ 'falta' if metricas.faltas == 1 else 'faltas' }} entre os atendimentos com baixa</div>
+        <div class="text-secondary small">{{ metricas.faltas }} de {{ metricas.concluidos + metricas.faltas }} horários que já passaram</div>
         {% else %}
-        <div class="metric-value">-</div>
-        <div class="text-secondary small">Nenhum atendimento com baixa</div>
+        <div class="metric-value"><span aria-hidden="true">-</span><span class="visually-hidden">Sem dados</span></div>
+        <div class="text-secondary small">Nenhum horário passado no período</div>
         {% endif %}
       </div>
     </li>

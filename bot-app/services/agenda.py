@@ -624,6 +624,7 @@ def alterar_situacao(
             return f"Não dá para reativar: {validacao.mensagem}"
 
     agendamento.status = status
+    agendamento.baixa_automatica = False
     if status == "cancelado":
         agendamento.cancelado_em = agora_utc()
         agendamento.motivo_cancelamento = agendamento.motivo_cancelamento or motivo_cancelamento

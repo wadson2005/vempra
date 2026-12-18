@@ -14,16 +14,13 @@
 <nav class="mb-3" aria-label="Período">
   <div class="d-flex flex-wrap gap-1">
     {% for chave, rotulo in periodos.items() %}
-    <a href="/admin/agendamentos?periodo={{ chave }}&{{ sufixo_empresa }}" class="btn btn-sm {% if selected_periodo == chave and not selected_data %}btn-brand{% else %}btn-outline-secondary{% endif %}" {% if selected_periodo == chave and not selected_data %}aria-current="page"{% endif %}>{{ rotulo }}{% if chave == 'baixa' and total_sem_baixa %} <span class="badge {% if selected_periodo == 'baixa' and not selected_data %}bg-white text-dark{% else %}text-bg-secondary{% endif %}">{{ total_sem_baixa }}<span class="visually-hidden"> pendentes</span></span>{% endif %}</a>
+    <a href="/admin/agendamentos?periodo={{ chave }}&{{ sufixo_empresa }}" class="btn btn-sm {% if selected_periodo == chave and not selected_data %}btn-brand{% else %}btn-outline-secondary{% endif %}" {% if selected_periodo == chave and not selected_data %}aria-current="page"{% endif %}>{{ rotulo }}</a>
     {% endfor %}
   </div>
 </nav>
 
 {% if selected_periodo == 'baixa' and not selected_data %}
-<p class="text-secondary mb-4" style="max-width: 65ch">Atendimentos dos últimos 30 dias cujo horário já passou. Marque quem compareceu e quem faltou: é assim que o painel calcula a taxa de faltas.</p>
-{% else %}
-{% set link_baixa = '/admin/agendamentos?periodo=baixa&' ~ sufixo_empresa %}
-{% include 'admin/_aviso_baixa.html' %}
+<p class="text-secondary mb-4" style="max-width: 65ch">Atendimentos de hoje cujo horário já passou. Não precisa marcar quem veio: à meia-noite, quem não tiver falta marcada conta como atendido. Marque aqui só quem faltou.</p>
 {% endif %}
 
 <details class="panel-card p-3 mb-4" {% if selected_data or selected_status or selected_servico_id or selected_profissional_id or (is_superadmin and not selected_empresa_id) %}open{% endif %}>
@@ -101,16 +98,12 @@
     </div>
     <div class="col-12 col-lg-auto d-flex flex-wrap align-items-center gap-2">
       <span class="badge {{ status_classe(a.status) }}">{{ status_rotulo(a.status) }}</span>
+      {% if a.baixa_automatica and a.status == 'concluido' %}<span class="small text-secondary">(automático)</span>{% endif %}
       {% if a.sem_baixa %}
       <form method="post" action="/admin/agendamentos/{{ a.id }}/status">
         <input type="hidden" name="voltar" value="{{ request.url.path }}?{{ request.url.query }}" />
-        <input type="hidden" name="status" value="concluido" />
-        <button type="submit" class="btn btn-sm btn-brand" aria-label="Compareceu: {{ quem }}">Compareceu</button>
-      </form>
-      <form method="post" action="/admin/agendamentos/{{ a.id }}/status">
-        <input type="hidden" name="voltar" value="{{ request.url.path }}?{{ request.url.query }}" />
         <input type="hidden" name="status" value="faltou" />
-        <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Faltou: {{ quem }}">Faltou</button>
+        <button type="submit" class="btn btn-outline-danger" aria-label="Faltou: {{ quem }}">Faltou</button>
       </form>
       <details class="detalhes-situacao">
         <summary class="btn btn-sm btn-link ps-0" aria-label="Outra situação para {{ quem }}">Outra situação</summary>
@@ -126,7 +119,7 @@
   </li>
   {% if loop.last %}</ul>{% endif %}
   {% else %}
-  <p class="text-center text-secondary py-4 mb-0">Nenhum agendamento {% if selected_periodo == 'hoje' %}para hoje{% elif selected_periodo == 'proximos' %}marcado daqui pra frente{% elif selected_periodo == 'baixa' and not empresa %}para dar baixa: escolha uma empresa nos filtros{% elif selected_periodo == 'baixa' %}esperando baixa{% else %}encontrado{% endif %}.</p>
+  <p class="text-center text-secondary py-4 mb-0">Nenhum agendamento {% if selected_periodo == 'hoje' %}para hoje{% elif selected_periodo == 'proximos' %}marcado daqui pra frente{% elif selected_periodo == 'baixa' and not empresa %}para marcar falta: escolha uma empresa nos filtros{% elif selected_periodo == 'baixa' %}de hoje que já tenha passado{% else %}encontrado{% endif %}.</p>
   {% endfor %}
 </div>
 {% endblock %}

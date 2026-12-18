@@ -1,8 +1,0 @@
-{# Aviso de atendimentos que já passaram e continuam sem baixa. Espera: total_sem_baixa, link_baixa. #}
-{% if total_sem_baixa %}
-<section class="alert alert-warning d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-4" aria-labelledby="titulo-pendencias">
-  <h2 id="titulo-pendencias" class="visually-hidden">Pendências</h2>
-  <p class="mb-0">{% if total_sem_baixa == 1 %}1 atendimento já passou e está sem baixa.{% else %}{{ total_sem_baixa }} atendimentos já passaram e estão sem baixa.{% endif %} Marque quem compareceu e quem faltou para acompanhar a taxa de faltas.</p>
-  <a class="btn btn-sm btn-outline-dark text-nowrap" href="{{ link_baixa }}">Dar baixa<span class="visually-hidden"> {% if total_sem_baixa == 1 %}no atendimento pendente{% else %}nos {{ total_sem_baixa }} atendimentos pendentes{% endif %}</span></a>
-</section>
-{% endif %}

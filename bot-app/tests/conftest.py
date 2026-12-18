@@ -8,6 +8,8 @@ BOOTSTRAP_ENV = {
     "ADMIN_USERNAME": "admin",
     "ADMIN_PASSWORD": "senha-super-segura-123",
     "SESSION_SECRET_KEY": "0123456789abcdef0123456789abcdef",
+    # Sem o laço de fundo: os testes chamam lembretes, baixa e resumo diretamente.
+    "TAREFAS_AUTOMATICAS": "false",
 }
 
 ADMIN_PASSWORD = BOOTSTRAP_ENV["ADMIN_PASSWORD"]
@@ -32,6 +34,8 @@ APP_MODULES = [
     "core.tempo",
     "services",
     "services.agenda",
+    "services.assinatura",
+    "services.baixa",
     "services.calendario",
     "services.configuracoes",
     "services.lembretes",

@@ -46,7 +46,7 @@ from services.assinatura import (
     valor_em_reais,
 )
 from services.configuracoes import atualizar_configuracao, obter_configuracao
-from services.metricas import calcular_metricas, contar_sem_baixa, filtros_sem_baixa, gerar_insights, listar_clientes_inativos
+from services.metricas import calcular_metricas, filtros_sem_baixa, gerar_insights, listar_clientes_inativos
 from services.agenda import (
     agendar_servico,
     alterar_situacao,
@@ -264,10 +264,10 @@ def _status_agendamento_rotulo(status: str) -> str:
 
 
 _STATUS_CLASSE_SELO = {
-    "agendado": "text-bg-info",
-    "confirmado": "text-bg-primary",
-    "concluido": "text-bg-success",
-    "faltou": "text-bg-danger",
+    "agendado": "badge-agendado",
+    "confirmado": "badge-confirmado",
+    "concluido": "badge-concluido",
+    "faltou": "badge-faltou",
     "cancelado": "text-bg-secondary",
 }
 
@@ -594,7 +594,6 @@ async def dashboard(request: Request, db: Session = Depends(get_db), _: None = D
     empresas, empresa = _base_empresa_contexto(db, request, empresa_id)
     data_inicio, data_fim = _periodo_dashboard(request, empresa)
     metricas_periodo = calcular_metricas(db, empresa_id, data_inicio, data_fim)
-    total_sem_baixa = contar_sem_baixa(db, empresa)
     assinatura = situacao_assinatura(empresa) if empresa else None
 
     status_config = None
@@ -661,7 +660,6 @@ async def dashboard(request: Request, db: Session = Depends(get_db), _: None = D
             total_clientes=total_clientes,
             total_servicos=total_servicos,
             total_agendamentos=total_agendamentos,
-            total_sem_baixa=total_sem_baixa,
             assinatura=assinatura,
             atendimentos_dia=atendimentos_dia,
             agendamentos=agendamentos,
@@ -997,9 +995,10 @@ async def configurar_lembretes_submit(request: Request, db: Session = Depends(ge
 
     form = await request.form()
     empresa.lembrete_canal_email = parse_bool(form.get("lembrete_canal_email"))
+    empresa.resumo_diario_email = parse_bool(form.get("resumo_diario_email"))
     db.commit()
 
-    return RedirectResponse(url="/admin/configurar?message=Canais de lembrete atualizados com sucesso.", status_code=303)
+    return RedirectResponse(url="/admin/configurar?message=Lembretes e resumo do dia atualizados.", status_code=303)
 
 
 DIAS_DA_SEMANA = ("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")
@@ -1336,7 +1335,7 @@ async def profissional_delete(request: Request, profissional_id: int, db: Sessio
 # Agenda
 # ---------------------------------------------------------------------------
 
-PERIODOS_AGENDA = {"hoje": "Hoje", "proximos": "Próximos", "baixa": "Dar baixa", "passados": "Anteriores", "todos": "Todos"}
+PERIODOS_AGENDA = {"hoje": "Hoje", "proximos": "Próximos", "baixa": "Marcar faltas", "passados": "Anteriores", "todos": "Todos"}
 
 
 @admin_app.get("/agendamentos", response_class=HTMLResponse)
@@ -1423,6 +1422,7 @@ async def agendamentos_list(request: Request, db: Session = Depends(get_db), _: 
             "observacao": item.Agendamento.observacao,
             "futuro": item.Agendamento.data_hora > agora,
             "sem_baixa": item.Agendamento.status in STATUS_ATIVOS and item.Agendamento.data_hora <= agora,
+            "baixa_automatica": bool(item.Agendamento.baixa_automatica),
         }
         for item in registros
     ]
@@ -1446,7 +1446,6 @@ async def agendamentos_list(request: Request, db: Session = Depends(get_db), _: 
             selected_servico_id=servico_id,
             selected_cliente_id=cliente_id,
             selected_profissional_id=profissional_id,
-            total_sem_baixa=contar_sem_baixa(db, empresa),
         ),
     )
 
@@ -1476,7 +1475,7 @@ async def agendamento_status_submit(request: Request, agendamento_id: int, db: S
         return RedirectResponse(url=f"{voltar}{separador}error={quote(erro)}", status_code=303)
     cliente = agendamento.cliente_final.nome or "Cliente"
     acao = "compareceu" if status == "concluido" else _status_agendamento_rotulo(status).lower()
-    mensagem = f"{cliente}: {acao}."
+    mensagem = f"{cliente}, {agendamento.data_hora:%H:%M}: {acao}."
     return RedirectResponse(url=f"{voltar}{separador}message={quote(mensagem)}", status_code=303)
 
 

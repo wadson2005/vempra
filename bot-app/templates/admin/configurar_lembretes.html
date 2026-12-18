@@ -5,24 +5,34 @@
     <a href="/admin/configurar" class="small d-inline-block mb-3">&larr; Voltar para a configuração</a>
     <div class="panel-card p-3 p-lg-4">
       <div class="mb-4">
-        <h1 class="section-title mb-1">Lembretes automáticos</h1>
-        <p class="text-secondary mb-0">Ative para seus clientes receberem um lembrete por e-mail antes do horário marcado.</p>
+        <h1 class="section-title mb-1">Lembretes e resumo do dia</h1>
+        <p class="text-secondary mb-0">Avisos automáticos por e-mail para seus clientes e para você.</p>
       </div>
 
       {% if not email_configurado %}
       <div class="alert alert-warning" role="alert">
-        O envio por e-mail ainda não está configurado pelo superadmin (chave do Resend). Sem isso, os lembretes não saem — mesmo com o canal ativado aqui.
+        O envio de e-mails ainda não foi ativado pela equipe do Vempra. Até lá, lembretes e resumo do dia não são enviados, mesmo ligados aqui.
       </div>
       {% endif %}
 
       <form method="post" action="/admin/configurar/lembretes" class="row g-4">
         <div class="col-12">
           <div class="form-check form-switch">
-            <input class="form-check-input" type="checkbox" name="lembrete_canal_email" id="canal-email" {% if empresa.lembrete_canal_email %}checked{% endif %} />
+            <input class="form-check-input" type="checkbox" role="switch" name="lembrete_canal_email" id="canal-email" aria-describedby="ajuda-canal-email" {% if empresa.lembrete_canal_email %}checked{% endif %} />
             <label class="form-check-label fw-semibold" for="canal-email">Lembrete por e-mail</label>
           </div>
-          <div class="text-secondary small mt-1">
+          <div class="text-secondary small mt-1 texto-ajuda" id="ajuda-canal-email">
             Só funciona para clientes com e-mail cadastrado (adicione em <a href="/admin/clientes?empresa_id={{ empresa.id }}">Clientes</a>).
+          </div>
+        </div>
+        <div class="col-12">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" name="resumo_diario_email" id="resumo-diario" aria-describedby="ajuda-resumo" {% if empresa.resumo_diario_email is not false %}checked{% endif %} />
+            <label class="form-check-label fw-semibold" for="resumo-diario">Resumo do dia para você</label>
+          </div>
+          <div class="text-secondary small mt-1 texto-ajuda" id="ajuda-resumo">
+            Depois do fechamento, você recebe a lista dos atendimentos do dia com um link "Faltou" em cada um. Não precisa marcar quem veio: à meia-noite, quem não tiver falta marcada conta como atendido.
+            {% if empresa.email %}Vai para {{ empresa.email }}.{% else %}Para receber, <a href="/admin/empresas/{{ empresa.id }}/editar">cadastre o e-mail do negócio nos dados do estabelecimento</a>.{% endif %}
           </div>
         </div>
         <div class="col-12 d-flex justify-content-end gap-2 pt-2">

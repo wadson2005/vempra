@@ -201,7 +201,7 @@ def listar_clientes_inativos(db, empresa_id: int | None, dias: int) -> list[dict
     return resultado
 
 
-# Atendimentos mais antigos que isso sem baixa não aparecem em "Dar baixa": a lista
+# Atendimentos mais antigos que isso sem baixa não aparecem em "Marcar faltas": a lista
 # serve para o dia a dia, não para acertar o histórico de antes do recurso existir.
 JANELA_BAIXA_DIAS = 30
 
@@ -214,17 +214,6 @@ def filtros_sem_baixa(empresa) -> list:
         Agendamento.data_hora <= agora,
         Agendamento.data_hora >= agora - timedelta(days=JANELA_BAIXA_DIAS),
     ]
-
-
-def contar_sem_baixa(db, empresa) -> int:
-    if empresa is None:
-        return 0
-    return (
-        db.query(func.count(Agendamento.id))
-        .filter(Agendamento.empresa_id == empresa.id, *filtros_sem_baixa(empresa))
-        .scalar()
-        or 0
-    )
 
 
 DIAS_INATIVIDADE_INSIGHT = 90
@@ -252,7 +241,7 @@ def gerar_insights(db, empresa_id: int | None) -> list[str]:
     if metricas_30d.faltas:
         insights.append(
             f"{metricas_30d.faltas} {'cliente faltou' if metricas_30d.faltas == 1 else 'clientes faltaram'} nos últimos 30 dias "
-            f"({100 * metricas_30d.taxa_falta:.0f}% dos atendimentos com baixa)."
+            f"({100 * metricas_30d.taxa_falta:.0f}% dos horários que já passaram)."
         )
 
     clientes_inativos = listar_clientes_inativos(db, empresa_id, DIAS_INATIVIDADE_INSIGHT)

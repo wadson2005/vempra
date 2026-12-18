@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     session_secret_key: str = Field(validation_alias="SESSION_SECRET_KEY")
     lembrete_antecedencia_horas: int = Field(default=24, validation_alias="LEMBRETE_ANTECEDENCIA_HORAS")
     lembrete_intervalo_minutos: int = Field(default=15, validation_alias="LEMBRETE_INTERVALO_MINUTOS")
+    # Laço de fundo (lembretes, baixa automática, resumo do dia). Desligado só nos testes.
+    tarefas_automaticas: bool = Field(default=True, validation_alias="TAREFAS_AUTOMATICAS")
     resend_api_key: str | None = Field(default=None, validation_alias="RESEND_API_KEY")
     email_from_endereco: str | None = Field(default=None, validation_alias="EMAIL_FROM_ENDERECO")
     email_from_nome: str | None = Field(default=None, validation_alias="EMAIL_FROM_NOME")

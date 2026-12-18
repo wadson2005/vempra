@@ -98,3 +98,25 @@ body.vp {
 .nav-shell :focus-visible { outline-color: #fbbf24; }
 
 .visually-hidden-focusable:not(:focus):not(:focus-within) { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+
+/* Situação do agendamento na cor da marca (antes ciano e azul do Bootstrap). */
+.badge-agendado { background: var(--vp-surface); color: var(--vp-brand-strong); border: 1px solid var(--vp-brand); }
+.badge-confirmado { background: var(--vp-brand); color: #fff; }
+.badge-concluido { background: var(--vp-soft); color: var(--vp-brand-strong); }
+.badge-faltou { background: var(--vp-danger); color: #fff; }
+
+/* Um vermelho só para botões de risco, cheios ou contornados. */
+.btn-danger {
+  --bs-btn-bg: var(--vp-danger);
+  --bs-btn-border-color: var(--vp-danger);
+  --bs-btn-hover-bg: #8f222d;
+  --bs-btn-hover-border-color: #8f222d;
+  --bs-btn-active-bg: #8f222d;
+  --bs-btn-active-border-color: #8f222d;
+}
+
+/* Interruptores e caixas marcadas na cor da marca. */
+.form-check-input:checked { background-color: var(--vp-brand); border-color: var(--vp-brand); }
+
+.vp-summary dd:last-child { margin-bottom: 0; }
+.texto-ajuda { max-width: 65ch; }

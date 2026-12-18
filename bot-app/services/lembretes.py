@@ -64,11 +64,15 @@ async def _enviar_lembrete_email(db, agendamento: Agendamento) -> bool:
     servico = agendamento.servico
     empresa = agendamento.empresa
 
+    gestao = link_gestao(agendamento.id)
     corpo = (
         f"Olá {cliente.nome or 'cliente'}!\n\n"
         f"Passando para lembrar do seu horário de {servico.nome} marcado para "
         f"{formatar_data_hora(agendamento.data_hora)} na {empresa.nome}.\n\n"
-        f"Se precisar cancelar ou remarcar, use este link:\n{link_gestao(agendamento.id)}"
+        f"Vai conseguir vir?\n"
+        f"Confirmo: {gestao}?resposta=confirmo\n"
+        f"Não vou conseguir ir: {gestao}?resposta=nao-vou\n\n"
+        f"Para remarcar, use este link:\n{gestao}"
     )
     assunto = f"Lembrete: {servico.nome} em {formatar_data_hora(agendamento.data_hora)}"
 
