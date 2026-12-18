@@ -49,9 +49,36 @@ Situações em `core/models.STATUS_AGENDAMENTO`: agendado, confirmado, concluíd
 A mudança pelo painel passa por `services/agenda.alterar_situacao`: "faltou" e "concluído" só depois do
 horário; reativar um cancelado revalida o conflito e limpa `cancelado_em`.
 
-"Sem baixa" (`services/metricas.filtros_sem_baixa`) é um atendimento ativo cujo horário já começou, nos últimos
-30 dias (`JANELA_BAIXA_DIAS`), para a lista não se encher com o histórico de antes do recurso. A taxa de faltas é
-faltas sobre (concluídos + faltas) no período.
+O sistema presume que o cliente compareceu (`services/baixa.py`). A cada volta do laço de fundo,
+`concluir_atendimentos_passados` passa a "concluído", com `baixa_automatica = True`, todo atendimento ativo de
+um dia anterior no fuso de cada empresa, dentro dos últimos `JANELA_BAIXA_DIAS` (30) dias. Qualquer mudança manual de situação zera a marca. A equipe só registra a
+exceção:
+
+- na agenda, período "Marcar faltas" (`services/metricas.filtros_sem_baixa`: ativo, horário já começou, últimos
+  30 dias), com o botão "Faltou" em cada linha;
+- pelo resumo do dia (`enviar_resumos_do_dia`): depois de `horario_fechamento` e do início do último
+  atendimento do dia, uma vez por dia
+  (`empresas.resumo_diario_enviado_em`), para empresas com e-mail e `resumo_diario_email` ligado (padrão). Lista
+  os atendimentos de hoje que já começaram, cada um com o link `/falta/{token}`;
+- o link `/falta/{token}` usa um token HMAC com finalidade própria ("falta"), diferente do link do cliente. O GET
+  só mostra a pergunta, porque leitores de e-mail abrem links sozinhos; o POST marca ou desfaz. Vale até 7 dias
+  depois do horário (`VALIDADE_LINK_FALTA_DIAS`).
+
+O cliente também ajuda: o lembrete traz "Confirmo" e "Não vou conseguir ir", que abrem a página do agendamento
+(`?resposta=`). Confirmar (`POST /agendamento/{token}/confirmar`) muda "agendado" para "confirmado"; "não vou"
+abre o cancelamento. A "Taxa de faltas" é faltas sobre (concluídos + faltas) no período: falta não
+marcada conta como atendimento.
+
+### Relógio de retorno
+
+`services/retorno.py` calcula, na hora, quem deve voltar. Usa os atendimentos realizados ("concluído", ou ativos de
+hoje que já começaram) de serviços com `ciclo_retorno_dias`, agrupados por cliente e serviço. Com 3 visitas ou
+mais, o ciclo é a mediana dos intervalos em dias (intervalos de 0 dia não contam), limitada entre 7 e 365; com
+menos, o ciclo do serviço. Cliente com horário futuro ativo fica de fora; cada cliente aparece uma vez, pelo
+serviço mais atrasado. Grupos: vence em até 6 dias ("em breve"), atrasado até um ciclo, e "muito atrasado" até
+`ATRASO_MAXIMO_DIAS` (180) depois do vencimento. O hábito (dia da semana, turno, profissional) é o valor mais
+frequente das visitas. O convite pelo WhatsApp é só um link `wa.me` com texto pronto: nada é enviado pelo servidor.
+`sugerir_ciclo` propõe um ciclo pelo nome do serviço; `POST /admin/servicos/{id}/ciclo` aplica (só papel admin).
 
 ### Adicionar à agenda do celular
 
@@ -125,7 +152,7 @@ existe. Formulários também ignoram `empresa_id` adulterado.
 | Tabela | Papel |
 |---|---|
 | `empresas` | Estabelecimento: identidade, horários, fuso, se a agenda está aberta |
-| `servicos` | Serviços por empresa (duração, preço, ordem); exclusão lógica |
+| `servicos` | Serviços por empresa (duração, preço, ordem, ciclo de retorno); exclusão lógica |
 | `profissionais` | Equipe por empresa; exclusão lógica |
 | `clientes_finais` | Clientes por empresa, identificados pelo telefone |
 | `agendamentos` | Horário, serviço, profissional, situação (`STATUS_AGENDAMENTO`), origem (`online`/`painel`) |
@@ -212,6 +239,8 @@ e-mail. O superadmin não usa esse fluxo: a senha dele fica no `.env`.
 - **Avisos** (`services/notificacoes.py`): depois de agendar, remarcar ou cancelar, uma tarefa em segundo plano
   avisa o cliente (se informou e-mail) e o estabelecimento.
 - **Lembretes** (`services/lembretes.py`): um loop em `main.py` roda a cada `lembrete_intervalo_minutos` para
-  as empresas que ativaram o canal. Cliente sem e-mail fecha o ciclo sem repetir a cada rodada.
+  as empresas que ativaram o canal. Cliente sem e-mail fecha o ciclo sem repetir a cada rodada. O mesmo loop faz
+  a baixa automática e manda o resumo do dia (`services/baixa.py`), cada tarefa com o próprio tratamento de erro.
+  `TAREFAS_AUTOMATICAS=false` desliga o loop (usado nos testes).
 
 Sem Resend configurado, nada disso quebra: a falha de envio só vai para o log.

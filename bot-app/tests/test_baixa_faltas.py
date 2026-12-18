@@ -1,4 +1,4 @@
-"""Situação "faltou", lista "Dar baixa" e indicadores de falta."""
+"""Situação "faltou", lista "Marcar faltas" e indicadores de falta."""
 
 import importlib
 from datetime import timedelta
@@ -35,7 +35,7 @@ def _criar_passado(main, models, empresa_id, servico_id, telefone, horas_atras=2
         db.close()
 
 
-def test_dar_baixa_lista_marca_falta_e_some_da_lista(monkeypatch, tmp_path):
+def test_marcar_faltas_lista_marca_falta_e_some_da_lista(monkeypatch, tmp_path):
     main, models, usuarios, agenda = carregar(monkeypatch, tmp_path)
     empresa_id, servico_id = _seed_empresa(main, models, usuarios, "barbearia-a", "dono@a.com")
     faltou_id = _criar_passado(main, models, empresa_id, servico_id, "5586911111111", nome="Ana")
@@ -46,10 +46,11 @@ def test_dar_baixa_lista_marca_falta_e_some_da_lista(monkeypatch, tmp_path):
         _login(client, "dono@a.com")
 
         dashboard = client.get("/admin/dashboard")
-        assert "2 atendimentos já passaram e estão sem baixa." in dashboard.text
+        assert "sem baixa" not in dashboard.text  # não há mais cobrança no Início
 
         lista = client.get("/admin/agendamentos?periodo=baixa")
-        assert "Dar baixa <span class=\"badge bg-white text-dark\">2<span class=\"visually-hidden\"> pendentes" in lista.text
+        assert ">Marcar faltas</a>" in lista.text
+        assert "Compareceu" not in lista.text
         assert "Ana" in lista.text and "Bruno" in lista.text
         assert "Antigo" not in lista.text  # fora da janela de 30 dias
         assert 'aria-label="Faltou: Ana,' in lista.text
@@ -63,16 +64,16 @@ def test_dar_baixa_lista_marca_falta_e_some_da_lista(monkeypatch, tmp_path):
         destino = unquote(resposta.headers["location"])
         assert destino.startswith("/admin/agendamentos?periodo=baixa&message=")
         assert "aviso-antigo" not in destino
-        assert "Ana: faltou." in destino
+        assert "Ana, " in destino and ": faltou." in destino
 
         client.post(f"/admin/agendamentos/{veio_id}/status", data={"status": "concluido"}, follow_redirects=False)
 
         lista = client.get("/admin/agendamentos?periodo=baixa")
-        assert "esperando baixa" in lista.text
-        assert "sem baixa" not in client.get("/admin/dashboard").text
+        assert "de hoje que já tenha passado" in lista.text
 
         dashboard = client.get("/admin/dashboard")
-        assert "1 falta entre os atendimentos com baixa" in dashboard.text and ">50%<" in dashboard.text
+        assert "Taxa de faltas" in dashboard.text
+        assert "1 de 2 horários que já passaram" in dashboard.text and ">50%<" in dashboard.text
 
     db = main.SessionLocal()
     try:
@@ -137,7 +138,6 @@ def test_baixa_isolada_por_empresa(monkeypatch, tmp_path):
         _login(client, "dono@a.com")
         lista = client.get("/admin/agendamentos?periodo=baixa")
         assert "Cliente A" in lista.text and "Cliente B" not in lista.text
-        assert "Dar baixa <span class=\"badge bg-white text-dark\">1<span" in lista.text
         assert client.post(f"/admin/agendamentos/{id_b}/status", data={"status": "faltou"}).status_code == 404
 
 
@@ -157,7 +157,7 @@ def test_metricas_contam_faltas_e_reativacao_deixa_de_ser_cancelamento(monkeypat
         assert (resultado.faltas, resultado.concluidos) == (1, 3)
         assert resultado.taxa_falta == 0.25
         assert any(
-            "1 cliente faltou nos últimos 30 dias (25% dos atendimentos com baixa)" in frase
+            "1 cliente faltou nos últimos 30 dias (25% dos horários que já passaram)" in frase
             for frase in metricas.gerar_insights(db, empresa_id)
         )
 
@@ -170,7 +170,7 @@ def test_metricas_contam_faltas_e_reativacao_deixa_de_ser_cancelamento(monkeypat
         db.close()
 
 
-def test_superadmin_precisa_escolher_empresa_para_dar_baixa(monkeypatch, tmp_path):
+def test_superadmin_precisa_escolher_empresa_para_marcar_faltas(monkeypatch, tmp_path):
     main, models, usuarios, agenda = carregar(monkeypatch, tmp_path)
     from conftest import ADMIN_PASSWORD
 

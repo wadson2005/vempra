@@ -1,0 +1,37 @@
+{% extends 'publico/base.html' %}
+{% block content %}
+{% set cliente = agendamento.cliente_final %}
+{% set quem = cliente.nome or cliente.telefone %}
+
+<h1 class="h4 fw-bold mb-3">{% if agendamento.status == 'faltou' %}Falta registrada{% else %}Marcar falta{% endif %}</h1>
+
+{% if mensagem == 'marcado' %}
+<div class="alert alert-success" role="status">Pronto: {{ quem }} ficou marcado como falta.</div>
+{% elif mensagem == 'desfeito' %}
+<div class="alert alert-secondary" role="status">Falta desfeita: {{ quem }} conta como atendido.</div>
+{% endif %}
+<div class="vp-card p-3 p-md-4 mb-3">
+  <dl class="vp-summary row mb-0">
+    <dt class="col-4 col-md-3">Cliente</dt><dd class="col-8 col-md-9">{{ quem }}</dd>
+    <dt class="col-4 col-md-3">Serviço</dt><dd class="col-8 col-md-9">{{ agendamento.servico.nome }}</dd>
+    <dt class="col-4 col-md-3">Quando</dt><dd class="col-8 col-md-9">{{ data_por_extenso(agendamento.data_hora.date()) }}, às {{ agendamento.data_hora.strftime('%H:%M') }}</dd>
+    {% if agendamento.profissional %}<dt class="col-4 col-md-3">Profissional</dt><dd class="col-8 col-md-9">{{ agendamento.profissional.nome }}</dd>{% endif %}
+  </dl>
+</div>
+
+{% if not valido %}
+<p class="vp-muted">Este link não serve mais para este atendimento. Para mudar a situação, use a agenda no painel.</p>
+<a href="/admin/agendamentos" class="btn btn-outline-brand">Abrir a agenda no painel</a>
+{% elif agendamento.status == 'faltou' %}
+<form method="post" action="/falta/{{ token }}">
+  <input type="hidden" name="acao" value="desfazer" />
+  <p class="mb-2">Marcou por engano? Desfaça e o atendimento volta a contar como realizado.</p>
+  <button type="submit" class="btn btn-outline-brand">Desfazer a falta</button>
+</form>
+{% else %}
+<form method="post" action="/falta/{{ token }}">
+  <p class="mb-3">{{ quem }} não veio? Confirme para registrar a falta. Sem isso, o atendimento conta como realizado.</p>
+  <button type="submit" class="btn btn-danger" aria-label="Marcar que {{ quem }} faltou">Confirmar falta</button>
+</form>
+{% endif %}
+{% endblock %}

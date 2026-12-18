@@ -16,8 +16,6 @@
   </div>
 </div>
 
-{% set link_baixa = '/admin/agendamentos?periodo=baixa' ~ (('&empresa_id=' ~ selected_empresa_id) if selected_empresa_id else '') %}
-{% include 'admin/_aviso_baixa.html' %}
 {% if assinatura and assinatura.avisar and (is_superadmin or usuario_papel == 'admin') %}
 <section class="alert {% if assinatura.codigo == 'vencida' %}alert-danger{% else %}alert-light border{% endif %} d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2" aria-labelledby="titulo-aviso-assinatura">
   <div>
@@ -28,7 +26,18 @@
       {% else %}Faltam {{ assinatura.dias_restantes }} dias de teste grátis, até {{ assinatura.ate.strftime('%d/%m/%Y') }}.{% endif %}
     </p>
   </div>
-  <a class="btn btn-sm btn-outline-dark flex-shrink-0" href="/admin/assinatura{% if is_superadmin and empresa %}?empresa_id={{ empresa.id }}{% endif %}">Ver assinatura</a>
+  <a class="btn btn-outline-primary flex-shrink-0" href="/admin/assinatura{% if is_superadmin and empresa %}?empresa_id={{ empresa.id }}{% endif %}">Ver assinatura</a>
+</section>
+{% endif %}
+
+{% if retorno and (retorno.atrasado or retorno.muito_atrasado) %}
+{% set passaram = retorno.atrasado|length + retorno.muito_atrasado|length %}
+<section class="panel-card p-3 p-lg-4 mb-4 d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3" aria-labelledby="titulo-retorno">
+  <div>
+    <h2 id="titulo-retorno" class="h6 fw-bold mb-1">{{ passaram }} {{ 'cliente passou' if passaram == 1 else 'clientes passaram' }} da hora de voltar</h2>
+    <p class="text-secondary small mb-0">{% if retorno.valor_em_risco > 0 %}São <strong class="text-body">{{ (retorno.valor_em_risco)|reais }}</strong> em atendimentos esperando um convite.{% else %}Um convite agora costuma trazer de volta.{% endif %}</p>
+  </div>
+  <a class="btn btn-brand flex-shrink-0" href="/admin/retorno{% if is_superadmin %}?empresa_id={{ empresa.id }}{% endif %}">Ver quem deve voltar</a>
 </section>
 {% endif %}
 
@@ -49,7 +58,7 @@
 <div class="panel-card p-3 p-lg-4 mb-4">
   <div class="d-flex justify-content-between align-items-center gap-3 mb-2">
     <span class="fw-semibold">Link da sua agenda</span>
-    <span class="badge text-bg-success">Agenda aberta</span>
+    <span class="badge badge-confirmado">Agenda aberta</span>
   </div>
   {% include 'admin/_link_agenda.html' %}
 </div>
@@ -139,10 +148,10 @@
         <div class="metric-label">Taxa de faltas</div>
         {% if metricas.concluidos + metricas.faltas %}
         <div class="metric-value">{{ '%.0f'|format(metricas.taxa_falta * 100) }}%</div>
-        <div class="text-secondary small">{{ metricas.faltas }} {{ 'falta' if metricas.faltas == 1 else 'faltas' }} entre os atendimentos com baixa</div>
+        <div class="text-secondary small">{{ metricas.faltas }} de {{ metricas.concluidos + metricas.faltas }} horários que já passaram</div>
         {% else %}
-        <div class="metric-value">-</div>
-        <div class="text-secondary small">Nenhum atendimento com baixa</div>
+        <div class="metric-value"><span aria-hidden="true">-</span><span class="visually-hidden">Sem dados</span></div>
+        <div class="text-secondary small">Nenhum horário passado no período</div>
         {% endif %}
       </div>
     </li>

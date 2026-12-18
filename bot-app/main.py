@@ -22,6 +22,7 @@ from publico import router as publico_router
 from core.rate_limit import excedeu_limite, ip_do_cliente
 from core.schema import ensure_schema
 from services.assinatura import PRECO_MENSAL_FORMATADO
+from services.baixa import concluir_atendimentos_passados, enviar_resumos_do_dia
 from services.configuracoes import obter_configuracao
 from services.lembretes import enviar_lembretes_pendentes
 from services.usuarios import PAPEL_OPERADOR, criar_usuario
@@ -64,8 +65,8 @@ async def cabecalhos_de_seguranca(request: Request, call_next):
     resposta = await call_next(request)
     resposta.headers.setdefault("X-Content-Type-Options", "nosniff")
     resposta.headers.setdefault("X-Frame-Options", "DENY")
-    # O link de autoatendimento (/agendamento/<token>) não pode vazar por Referer.
-    politica = "no-referrer" if request.url.path.startswith("/agendamento/") else "strict-origin-when-cross-origin"
+    # Links autenticados pela URL (/agendamento/<token>, /falta/<token>) não podem vazar por Referer.
+    politica = "no-referrer" if request.url.path.startswith(("/agendamento/", "/falta/")) else "strict-origin-when-cross-origin"
     resposta.headers.setdefault("Referrer-Policy", politica)
     if request.url.scheme == "https":
         resposta.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
@@ -217,16 +218,33 @@ _lembretes_task: asyncio.Task | None = None
 
 
 async def _loop_lembretes():
+    """Laço de fundo: lembretes, baixa automática e resumo do dia, cada um com o próprio tratamento de erro."""
     while True:
         db = SessionLocal()
         intervalo_minutos = settings.lembrete_intervalo_minutos
         try:
-            intervalo_minutos = obter_configuracao(db).lembrete_intervalo_minutos
-            enviados = await enviar_lembretes_pendentes(db)
-            if enviados:
-                logger.info("Lembretes automáticos enviados: %s", enviados)
-        except Exception:
-            logger.exception("Falha no ciclo de lembretes automáticos")
+            try:
+                intervalo_minutos = obter_configuracao(db).lembrete_intervalo_minutos
+                enviados = await enviar_lembretes_pendentes(db)
+                if enviados:
+                    logger.info("Lembretes automáticos enviados: %s", enviados)
+            except Exception:
+                db.rollback()
+                logger.exception("Falha no ciclo de lembretes automáticos")
+            try:
+                concluidos = concluir_atendimentos_passados(db)
+                if concluidos:
+                    logger.info("Atendimentos concluídos automaticamente: %s", concluidos)
+            except Exception:
+                db.rollback()
+                logger.exception("Falha na baixa automática dos atendimentos")
+            try:
+                resumos = await enviar_resumos_do_dia(db)
+                if resumos:
+                    logger.info("Resumos do dia enviados: %s", resumos)
+            except Exception:
+                db.rollback()
+                logger.exception("Falha no envio dos resumos do dia")
         finally:
             db.close()
         await asyncio.sleep(intervalo_minutos * 60)
@@ -236,7 +254,8 @@ async def _loop_lembretes():
 async def startup_schema():
     ensure_schema()
     global _lembretes_task
-    _lembretes_task = asyncio.create_task(_loop_lembretes())
+    if settings.tarefas_automaticas:
+        _lembretes_task = asyncio.create_task(_loop_lembretes())
 
 
 @app.on_event("shutdown")

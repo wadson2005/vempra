@@ -46,7 +46,7 @@ from services.assinatura import (
     valor_em_reais,
 )
 from services.configuracoes import atualizar_configuracao, obter_configuracao
-from services.metricas import calcular_metricas, contar_sem_baixa, filtros_sem_baixa, gerar_insights, listar_clientes_inativos
+from services.metricas import calcular_metricas, filtros_sem_baixa, gerar_insights, listar_clientes_inativos
 from services.agenda import (
     agendar_servico,
     alterar_situacao,
@@ -59,6 +59,13 @@ from services.agenda import (
 )
 from publico import preco_formatado
 from services.notificacoes import link_agenda
+from services.retorno import (
+    CICLO_MAXIMO_DIAS,
+    CICLO_MINIMO_DIAS,
+    link_convite_whatsapp,
+    quem_deve_voltar,
+    servicos_sem_ciclo,
+)
 from services.texto_utils import gerar_slug, normalizar_telefone, telefone_valido
 from services.usuarios import (
     PAPEL_ADMIN,
@@ -77,6 +84,7 @@ logger = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 templates.env.globals["preco_formatado"] = preco_formatado
+templates.env.filters["reais"] = lambda valor: valor_em_reais(round((valor or 0) * 100))
 admin_app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 SLUG_REGEX = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 admin_app.add_middleware(SessionMiddleware, secret_key=settings.session_secret_key, same_site="lax", https_only=True)
@@ -264,10 +272,10 @@ def _status_agendamento_rotulo(status: str) -> str:
 
 
 _STATUS_CLASSE_SELO = {
-    "agendado": "text-bg-info",
-    "confirmado": "text-bg-primary",
-    "concluido": "text-bg-success",
-    "faltou": "text-bg-danger",
+    "agendado": "badge-agendado",
+    "confirmado": "badge-confirmado",
+    "concluido": "badge-concluido",
+    "faltou": "badge-faltou",
     "cancelado": "text-bg-secondary",
 }
 
@@ -304,6 +312,7 @@ def form_namespace(form, **overrides):
         "duracao_minutos": parse_int(form.get("duracao_minutos"), 30),
         "ordem_exibicao": parse_optional_int(form.get("ordem_exibicao")) or 0,
         "preco": parse_optional_float(form.get("preco")),
+        "ciclo_retorno_dias": parse_optional_int(form.get("ciclo_retorno_dias")),
         "empresa_id": parse_optional_int(form.get("empresa_id")),
         "ativo": parse_bool(form.get("ativo")),
     }
@@ -376,6 +385,7 @@ def _aplicar_dados_servico(servico: Servico, dados: SimpleNamespace):
     servico.descricao = dados.descricao
     servico.duracao_minutos = dados.duracao_minutos
     servico.preco = dados.preco
+    servico.ciclo_retorno_dias = dados.ciclo_retorno_dias
     servico.ordem_exibicao = dados.ordem_exibicao
     servico.ativo = dados.ativo
 
@@ -594,8 +604,8 @@ async def dashboard(request: Request, db: Session = Depends(get_db), _: None = D
     empresas, empresa = _base_empresa_contexto(db, request, empresa_id)
     data_inicio, data_fim = _periodo_dashboard(request, empresa)
     metricas_periodo = calcular_metricas(db, empresa_id, data_inicio, data_fim)
-    total_sem_baixa = contar_sem_baixa(db, empresa)
     assinatura = situacao_assinatura(empresa) if empresa else None
+    retorno = quem_deve_voltar(db, empresa) if empresa else None
 
     status_config = None
     if empresa and not empresa.ativo:
@@ -661,8 +671,8 @@ async def dashboard(request: Request, db: Session = Depends(get_db), _: None = D
             total_clientes=total_clientes,
             total_servicos=total_servicos,
             total_agendamentos=total_agendamentos,
-            total_sem_baixa=total_sem_baixa,
             assinatura=assinatura,
+            retorno=retorno,
             atendimentos_dia=atendimentos_dia,
             agendamentos=agendamentos,
             metricas=metricas_periodo,
@@ -997,9 +1007,10 @@ async def configurar_lembretes_submit(request: Request, db: Session = Depends(ge
 
     form = await request.form()
     empresa.lembrete_canal_email = parse_bool(form.get("lembrete_canal_email"))
+    empresa.resumo_diario_email = parse_bool(form.get("resumo_diario_email"))
     db.commit()
 
-    return RedirectResponse(url="/admin/configurar?message=Canais de lembrete atualizados com sucesso.", status_code=303)
+    return RedirectResponse(url="/admin/configurar?message=Lembretes e resumo do dia atualizados.", status_code=303)
 
 
 DIAS_DA_SEMANA = ("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")
@@ -1154,6 +1165,8 @@ def _erro_servico(dados: SimpleNamespace) -> str | None:
         return "A duração deve ficar entre 5 e 600 minutos."
     if dados.preco is not None and dados.preco < 0:
         return "O preço não pode ser negativo."
+    if dados.ciclo_retorno_dias is not None and not CICLO_MINIMO_DIAS <= dados.ciclo_retorno_dias <= CICLO_MAXIMO_DIAS:
+        return f"O retorno deve ficar entre {CICLO_MINIMO_DIAS} e {CICLO_MAXIMO_DIAS} dias, ou em branco para não acompanhar."
     return None
 
 
@@ -1191,6 +1204,12 @@ async def servico_new_submit(request: Request, db: Session = Depends(get_db), _:
     return RedirectResponse(url=f"/admin/servicos?empresa_id={empresa_id}&message=Serviço criado com sucesso.", status_code=303)
 
 
+def _url_edicao_servico(request: Request, servico_id: int) -> str:
+    """Quem veio de "Quem deve voltar" volta para lá depois de salvar."""
+    voltar = "?voltar=retorno" if request.query_params.get("voltar") == "retorno" else ""
+    return f"/admin/servicos/{servico_id}/editar{voltar}"
+
+
 @admin_app.get("/servicos/{servico_id}/editar", response_class=HTMLResponse)
 async def servico_edit_page(request: Request, servico_id: int, db: Session = Depends(get_db), _: None = Depends(require_papel_admin)):
     empresas = _empresas_visiveis(db, request)
@@ -1205,7 +1224,7 @@ async def servico_edit_page(request: Request, servico_id: int, db: Session = Dep
             empresas=empresas,
             servico=servico,
             selected_empresa_id=servico.empresa_id,
-            action_url=f"/admin/servicos/{servico_id}/editar",
+            action_url=_url_edicao_servico(request, servico_id),
         ),
     )
 
@@ -1220,10 +1239,12 @@ async def servico_edit_submit(request: Request, servico_id: int, db: Session = D
     erro = _erro_servico(dados)
     if erro:
         dados.id = servico.id
-        return _form_servico_com_erro(request, db, dados, erro, f"/admin/servicos/{servico_id}/editar", "Editar serviço")
+        return _form_servico_com_erro(request, db, dados, erro, _url_edicao_servico(request, servico_id), "Editar serviço")
     _aplicar_dados_servico(servico, dados)
     db.commit()
 
+    if request.query_params.get("voltar") == "retorno":
+        return RedirectResponse(url=f"/admin/retorno?empresa_id={empresa_id}&message=Serviço atualizado com sucesso.", status_code=303)
     return RedirectResponse(url=f"/admin/servicos?empresa_id={empresa_id}&message=Serviço atualizado com sucesso.", status_code=303)
 
 
@@ -1336,7 +1357,7 @@ async def profissional_delete(request: Request, profissional_id: int, db: Sessio
 # Agenda
 # ---------------------------------------------------------------------------
 
-PERIODOS_AGENDA = {"hoje": "Hoje", "proximos": "Próximos", "baixa": "Dar baixa", "passados": "Anteriores", "todos": "Todos"}
+PERIODOS_AGENDA = {"hoje": "Hoje", "proximos": "Próximos", "baixa": "Marcar faltas", "passados": "Anteriores", "todos": "Todos"}
 
 
 @admin_app.get("/agendamentos", response_class=HTMLResponse)
@@ -1423,6 +1444,7 @@ async def agendamentos_list(request: Request, db: Session = Depends(get_db), _: 
             "observacao": item.Agendamento.observacao,
             "futuro": item.Agendamento.data_hora > agora,
             "sem_baixa": item.Agendamento.status in STATUS_ATIVOS and item.Agendamento.data_hora <= agora,
+            "baixa_automatica": bool(item.Agendamento.baixa_automatica),
         }
         for item in registros
     ]
@@ -1446,7 +1468,6 @@ async def agendamentos_list(request: Request, db: Session = Depends(get_db), _: 
             selected_servico_id=servico_id,
             selected_cliente_id=cliente_id,
             selected_profissional_id=profissional_id,
-            total_sem_baixa=contar_sem_baixa(db, empresa),
         ),
     )
 
@@ -1476,7 +1497,7 @@ async def agendamento_status_submit(request: Request, agendamento_id: int, db: S
         return RedirectResponse(url=f"{voltar}{separador}error={quote(erro)}", status_code=303)
     cliente = agendamento.cliente_final.nome or "Cliente"
     acao = "compareceu" if status == "concluido" else _status_agendamento_rotulo(status).lower()
-    mensagem = f"{cliente}: {acao}."
+    mensagem = f"{cliente}, {agendamento.data_hora:%H:%M}: {acao}."
     return RedirectResponse(url=f"{voltar}{separador}message={quote(mensagem)}", status_code=303)
 
 
@@ -1811,6 +1832,45 @@ async def insights_page(request: Request, db: Session = Depends(get_db), _: None
 
 
 DIAS_INATIVIDADE_PERMITIDOS = (30, 60, 90, 180)
+
+
+@admin_app.get("/retorno", response_class=HTMLResponse)
+async def retorno_page(request: Request, db: Session = Depends(get_db), _: None = Depends(require_admin)):
+    """Quem deve voltar: clientes que vencem o ciclo nesta semana ou já passaram dele."""
+    empresas, empresa = _base_empresa_contexto(db, request, _query_empresa_id(request))
+    lista = quem_deve_voltar(db, empresa) if empresa else None
+    return templates.TemplateResponse(
+        request,
+        "admin/retorno.html",
+        page_context(
+            request,
+            title="Quem deve voltar",
+            empresas=empresas,
+            empresa=empresa,
+            selected_empresa_id=empresa.id if empresa else None,
+            lista=lista,
+            sem_ciclo=servicos_sem_ciclo(db, empresa) if empresa else [],
+            link_convite=(lambda retorno: link_convite_whatsapp(retorno, empresa)),
+        ),
+    )
+
+
+@admin_app.post("/servicos/{servico_id}/ciclo")
+async def servico_ciclo_submit(request: Request, servico_id: int, db: Session = Depends(get_db), _: None = Depends(require_papel_admin)):
+    """Atalho de "Quem deve voltar": aplica o ciclo sugerido a um serviço."""
+    servico = load_servico(db, request, servico_id)
+    if servico.excluido_em:
+        raise HTTPException(status_code=404, detail="servico_nao_encontrado")
+    form = await request.form()
+    dias = parse_optional_int(form.get("dias"))
+    destino = f"/admin/retorno?empresa_id={servico.empresa_id}"
+    if dias is None or not CICLO_MINIMO_DIAS <= dias <= CICLO_MAXIMO_DIAS:
+        erro = f"O retorno deve ficar entre {CICLO_MINIMO_DIAS} e {CICLO_MAXIMO_DIAS} dias."
+        return RedirectResponse(url=f"{destino}&error={quote(erro)}", status_code=303)
+    servico.ciclo_retorno_dias = dias
+    db.commit()
+    mensagem = f"{servico.nome}: clientes acompanhados a cada {dias} dias."
+    return RedirectResponse(url=f"{destino}&message={quote(mensagem)}", status_code=303)
 
 
 @admin_app.get("/clientes-inativos", response_class=HTMLResponse)

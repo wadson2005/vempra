@@ -41,6 +41,9 @@ class Empresa(Base):
     ativo = Column(Boolean, default=True)
     ativado_em = Column(DateTime, nullable=True)
     lembrete_canal_email = Column(Boolean, default=False)
+    # Resumo do dia por e-mail para o dono, com o link "Faltou" em cada atendimento.
+    resumo_diario_email = Column(Boolean, default=True)
+    resumo_diario_enviado_em = Column(Date)  # dia local do último resumo enviado
     # Últimos dias cobertos (inclusive): teste grátis e período pago da assinatura.
     teste_ate = Column(Date, default=fim_do_teste_gratis)
     assinatura_paga_ate = Column(Date)
@@ -60,6 +63,8 @@ class Servico(Base):
     descricao = Column(String)
     duracao_minutos = Column(Integer, default=30)
     preco = Column(Float)
+    # De quantos em quantos dias o cliente costuma voltar para este serviço; vazio: não acompanhar.
+    ciclo_retorno_dias = Column(Integer)
     ordem_exibicao = Column(Integer, default=0)
     ativo = Column(Boolean, default=True)
     excluido_em = Column(DateTime)
@@ -146,6 +151,8 @@ class Agendamento(Base):
     cancelado_em = Column(DateTime)
     motivo_cancelamento = Column(String)
     lembrete_email_enviado_em = Column(DateTime)
+    # Concluído pelo sistema na virada do dia (ninguém marcou falta), e não pela equipe.
+    baixa_automatica = Column(Boolean, default=False)
     origem = Column(String, default="painel")
     observacao = Column(String)
     criado_em = Column(DateTime, default=agora_utc)
