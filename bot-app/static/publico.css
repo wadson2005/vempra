@@ -1,0 +1,440 @@
+/* Páginas públicas do cliente final (agendar, horário marcado, marcar de novo).
+   O painel continua só com vempra.css. A página é uma comanda que se preenche a cada escolha. */
+
+.vp-pub {
+  --p-chao: #f2f5f5;
+  --p-superficie: #ffffff;
+  --p-tinta: #10243d;
+  --p-tinta-suave: #4f6075;
+  --p-linha: #d6dfe3;
+  --p-linha-leve: #e8eef0;
+  --p-marca: #0f766e;
+  --p-marca-forte: #0b5a54;
+  --p-marca-clara: #e2f1ee;
+  --p-marca-mais-clara: #f3f9f8;
+  --p-sombra: 0 1px 2px rgba(16, 36, 61, 0.06), 0 12px 28px -16px rgba(16, 36, 61, 0.22);
+  --p-raio: 14px;
+  --p-raio-menor: 10px;
+  --p-saida: cubic-bezier(0.16, 1, 0.3, 1);
+
+  background: var(--p-chao);
+  color: var(--p-tinta);
+  font-size: 1rem;
+  line-height: 1.5;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.vp-pub ::selection { background: #c4e6df; color: var(--p-tinta); }
+.vp-pub a:not(.btn) { color: var(--p-marca-forte); text-underline-offset: 0.18em; }
+.vp-pub a:not(.btn):hover { color: var(--p-tinta); }
+
+/* Larguras: coluna única de leitura; o agendamento abre em duas colunas no desktop. */
+.vp-pub-largura { width: min(100% - 2rem, 40rem); margin-inline: auto; }
+@media (min-width: 992px) {
+  .vp-pub-largo { width: min(100% - 3rem, 62rem); }
+}
+
+/* Topo: identidade do estabelecimento */
+.vp-pub-topo {
+  background: var(--p-superficie);
+  border-bottom: 1px solid var(--p-linha);
+  view-transition-name: vp-topo;
+}
+.vp-pub-topo-corpo { display: flex; align-items: center; gap: 0.875rem; padding-block: 0.875rem; }
+.vp-marca {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--p-marca);
+  color: #fff;
+  font-weight: 700;
+  font-size: 1rem;
+  letter-spacing: 0.02em;
+}
+.vp-marca-imagem { object-fit: cover; background: var(--p-marca-clara); }
+.vp-pub-identidade { min-width: 0; }
+.vp-pub-nome { margin: 0; font-weight: 700; font-size: 1.125rem; line-height: 1.25; letter-spacing: -0.01em; }
+.vp-pub-endereco {
+  margin: 0.125rem 0 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.3rem;
+  color: var(--p-tinta-suave);
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+.vp-pub-endereco svg { flex: none; margin-top: 0.15rem; }
+
+.vp-pub-conteudo { padding-block: 1.5rem 2rem; }
+.vp-pub-rodape { padding-bottom: 2rem; text-align: center; font-size: 0.8125rem; color: var(--p-tinta-suave); }
+.vp-pub-rodape a { font-weight: 600; text-decoration: none; }
+
+/* Tipografia */
+.vp-titulo { font-size: 1.5rem; font-weight: 700; line-height: 1.2; letter-spacing: -0.015em; margin: 0 0 1rem; text-wrap: balance; }
+.vp-subtitulo { font-size: 1.125rem; font-weight: 700; line-height: 1.3; margin: 0 0 0.75rem; }
+.vp-subtitulo-menor { font-size: 1rem; }
+.vp-texto { color: var(--p-tinta-suave); max-width: 65ch; margin: -0.25rem 0 1.25rem; }
+.vp-vazio {
+  color: var(--p-tinta-suave);
+  background: var(--p-superficie);
+  border: 1px dashed var(--p-linha);
+  border-radius: var(--p-raio-menor);
+  padding: 1rem 1.125rem;
+  margin: 0;
+}
+.vp-contato { margin: 2rem 0 0; font-size: 0.875rem; color: var(--p-tinta-suave); }
+.vp-opcional { color: var(--p-tinta-suave); font-weight: 400; }
+
+/* Fluxo do agendamento: etapas, comanda e conteúdo da etapa */
+.vp-fluxo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+@media (min-width: 992px) {
+  .vp-fluxo {
+    grid-template-columns: minmax(0, 1fr) 21rem;
+    grid-template-areas: "etapas comanda" "etapa comanda";
+    grid-template-rows: auto 1fr;
+    column-gap: 2.5rem;
+    row-gap: 1.5rem;
+  }
+  .vp-etapas { grid-area: etapas; }
+  .vp-fluxo > .vp-comanda { grid-area: comanda; align-self: start; position: sticky; top: 1.5rem; }
+  .vp-fluxo > .vp-etapa { grid-area: etapa; }
+}
+
+/* Barra de etapas: só visual; o leitor de tela ouve "etapa N de M" no título. */
+.vp-etapas {
+  display: flex;
+  gap: 0.375rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  view-transition-name: vp-etapas;
+}
+.vp-etapas li { flex: 1; min-width: 0; }
+.vp-etapas li::before {
+  content: "";
+  display: block;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--p-linha);
+  transition: background-color 0.3s var(--p-saida);
+}
+.vp-etapas .vp-etapa-feita::before,
+.vp-etapas .vp-etapa-atual::before { background: var(--p-marca); }
+.vp-etapas span {
+  display: block;
+  margin-top: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--p-tinta-suave);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vp-etapas .vp-etapa-atual span { color: var(--p-tinta); font-weight: 600; }
+@media (max-width: 420px) {
+  .vp-etapas li:not(.vp-etapa-atual) span { visibility: hidden; }
+}
+
+.vp-etapa { view-transition-name: vp-etapa; min-width: 0; }
+
+/* Comanda: o resumo que cresce a cada escolha */
+.vp-comanda {
+  background: var(--p-superficie);
+  border: 1px solid var(--p-linha);
+  border-radius: var(--p-raio);
+  box-shadow: var(--p-sombra);
+  view-transition-name: vp-comanda;
+  position: relative;
+}
+.vp-comanda-topo { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; padding: 0.875rem 1.125rem 0.75rem; position: relative; }
+.vp-comanda-titulo { margin: 0; font-weight: 700; font-size: 0.9375rem; }
+.vp-comanda-dica { margin: 0; flex-basis: 100%; font-size: 0.875rem; color: var(--p-tinta-suave); }
+.vp-comanda-picote { position: relative; margin-inline: 1.125rem; border-top: 2px dashed var(--p-linha); }
+.vp-comanda-picote::before,
+.vp-comanda-picote::after {
+  content: "";
+  position: absolute;
+  top: -10px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--p-chao);
+  border: 1px solid var(--p-linha);
+}
+.vp-comanda-picote::before { left: calc(-1.125rem - 10px); clip-path: inset(0 0 0 50%); }
+.vp-comanda-picote::after { right: calc(-1.125rem - 10px); clip-path: inset(0 50% 0 0); }
+
+.vp-comanda-linhas { margin: 0; padding: 0.375rem 0; }
+.vp-comanda-linha {
+  display: grid;
+  grid-template-columns: 6.25rem minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.55rem 1.125rem;
+}
+.vp-comanda-linha + .vp-comanda-linha { border-top: 1px solid var(--p-linha-leve); }
+.vp-comanda-linha dt { font-weight: 500; font-size: 0.875rem; color: var(--p-tinta-suave); padding-top: 0.05rem; }
+.vp-comanda-linha dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.125rem 0.625rem; }
+.vp-comanda-valor { font-weight: 600; overflow-wrap: anywhere; }
+.vp-comanda-extra { flex-basis: 100%; font-size: 0.875rem; color: var(--p-tinta-suave); font-variant-numeric: tabular-nums; }
+.vp-comanda-trocar { font-size: 0.875rem; }
+.vp-comanda-falta { color: var(--p-tinta-suave); font-size: 0.875rem; }
+
+/* A linha que acabou de ser escolhida acende e esmaece. */
+.vp-comanda-nova { animation: vp-acende 1.4s var(--p-saida) 0.15s both; }
+@keyframes vp-acende {
+  from { background-color: var(--p-marca-clara); }
+  to { background-color: transparent; }
+}
+
+/* No celular a comanda fica compacta: só aparece depois da primeira escolha e sem as linhas pendentes. */
+@media (max-width: 991.98px) {
+  .vp-comanda-vazia { display: none; }
+  .vp-fluxo > .vp-comanda .vp-comanda-pendente { display: none; }
+  .vp-fluxo > .vp-comanda .vp-comanda-topo { padding-block: 0.7rem 0.6rem; }
+}
+
+/* Carimbo da confirmação */
+.vp-carimbo {
+  position: absolute;
+  right: 1rem;
+  top: 50%;
+  translate: 0 -50%;
+  rotate: -8deg;
+  padding: 0.2rem 0.6rem;
+  border: 2px solid var(--p-marca);
+  border-radius: 8px;
+  color: var(--p-marca-forte);
+  font-weight: 800;
+  font-size: 0.8125rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: color-mix(in srgb, var(--p-superficie) 85%, transparent);
+  animation: vp-carimba 0.55s var(--p-saida) 0.35s both;
+  pointer-events: none;
+}
+@keyframes vp-carimba {
+  from { opacity: 0; scale: 1.7; filter: blur(2px); }
+  to { opacity: 1; scale: 1; filter: blur(0); }
+}
+.vp-comanda-final { margin-bottom: 1.25rem; }
+.vp-comanda-final .vp-comanda-topo { padding-block: 1.125rem 1rem; padding-right: 7.5rem; }
+.vp-comanda-final .vp-comanda-linha { padding-block: 0.7rem; }
+.vp-comanda-cancelada .vp-comanda-valor { color: var(--p-tinta-suave); text-decoration: line-through; text-decoration-thickness: 1px; }
+
+/* Escolhas em linha (serviço, profissional, horário sugerido) */
+.vp-escolhas { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.vp-escolha {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: 0.875rem 1rem 0.875rem 1.125rem;
+  text-align: left;
+  font: inherit;
+  color: var(--p-tinta) !important;
+  text-decoration: none;
+  background: var(--p-superficie);
+  border: 1px solid var(--p-linha);
+  border-radius: var(--p-raio-menor);
+  transition: border-color 0.18s, background-color 0.18s, box-shadow 0.18s;
+}
+.vp-escolha:hover { border-color: var(--p-marca); background: var(--p-marca-mais-clara); box-shadow: 0 6px 18px -12px rgba(15, 118, 110, 0.45); }
+.vp-escolha:active { background: var(--p-marca-clara); }
+.vp-escolha-corpo { flex: 1; min-width: 0; display: grid; gap: 0.125rem; }
+.vp-escolha-titulo { font-weight: 600; }
+.vp-escolha-detalhe { font-size: 0.875rem; color: var(--p-tinta-suave); }
+.vp-escolha-preco { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.vp-escolha-seta { flex: none; color: var(--p-marca); transition: translate 0.2s var(--p-saida); }
+.vp-escolha:hover .vp-escolha-seta,
+.vp-escolha:focus-visible .vp-escolha-seta { translate: 3px 0; }
+.vp-escolha-destaque { border: 2px solid var(--p-marca); background: var(--p-marca-mais-clara); padding: calc(0.875rem - 1px) calc(1rem - 1px) calc(0.875rem - 1px) calc(1.125rem - 1px); }
+.vp-avatar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--p-marca-clara);
+  color: var(--p-marca-forte);
+  font-weight: 700;
+  font-size: 0.8125rem;
+}
+
+/* Dias: faixa que rola de lado no celular, grade a partir de 576px */
+.vp-dias { margin-bottom: 1.5rem; }
+.vp-dias-lista {
+  list-style: none;
+  margin: 0 -1rem;
+  padding: 0.25rem 1rem 0.5rem;
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 1rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--p-linha) transparent;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 0.75rem, #000 calc(100% - 1.5rem), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 0.75rem, #000 calc(100% - 1.5rem), transparent);
+}
+.vp-dias-lista li { flex: none; scroll-snap-align: start; }
+@media (min-width: 576px) {
+  .vp-dias-lista {
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr));
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+.vp-dia {
+  display: grid;
+  justify-items: center;
+  gap: 0.1rem;
+  min-width: 4.25rem;
+  min-height: 3.5rem;
+  padding: 0.5rem 0.375rem;
+  border: 1px solid var(--p-linha);
+  border-radius: var(--p-raio-menor);
+  background: var(--p-superficie);
+  color: var(--p-tinta) !important;
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.18s, background-color 0.18s, color 0.18s;
+}
+.vp-dia-semana { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--p-tinta-suave); }
+.vp-dia-numero { font-weight: 600; font-size: 0.9375rem; white-space: nowrap; }
+a.vp-dia:hover { border-color: var(--p-marca); background: var(--p-marca-mais-clara); }
+.vp-dia[aria-current="true"] { background: var(--p-marca); border-color: var(--p-marca); color: #fff !important; }
+.vp-dia[aria-current="true"] .vp-dia-semana { color: #d5efe9; }
+.vp-dia-fechado { background: transparent; border-style: dashed; opacity: 0.55; }
+.vp-dia-fechado .vp-dia-numero { font-weight: 400; text-decoration: line-through; text-decoration-thickness: 1px; }
+
+/* Horários agrupados por turno */
+.vp-horarios-secao { scroll-margin-top: 1rem; }
+.vp-turno + .vp-turno { margin-top: 1.25rem; }
+.vp-turno-titulo { font-size: 0.9375rem; font-weight: 600; margin: 0 0 0.5rem; display: flex; align-items: baseline; gap: 0.5rem; }
+.vp-turno-total { font-size: 0.8125rem; font-weight: 400; color: var(--p-tinta-suave); }
+.vp-horarios {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.25rem, 1fr));
+  gap: 0.5rem;
+}
+.vp-horarios li { animation: vp-surge 0.36s var(--p-saida) both; animation-delay: calc(min(var(--i, 0), 14) * 18ms); }
+.vp-horario {
+  display: grid;
+  place-items: center;
+  min-height: 2.875rem;
+  border: 1px solid var(--p-linha);
+  border-radius: 999px;
+  background: var(--p-superficie);
+  color: var(--p-tinta) !important;
+  text-decoration: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.18s, background-color 0.18s, color 0.18s;
+}
+.vp-horario:hover { border-color: var(--p-marca); background: var(--p-marca-clara); }
+.vp-horario:active { background: var(--p-marca); border-color: var(--p-marca); color: #fff !important; }
+@keyframes vp-surge {
+  from { opacity: 0; translate: 0 6px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+/* Blocos, formulário e botões */
+.vp-bloco {
+  background: var(--p-superficie);
+  border: 1px solid var(--p-linha);
+  border-radius: var(--p-raio);
+  padding: 1.125rem 1.125rem 1.25rem;
+  margin-bottom: 1rem;
+}
+@media (min-width: 576px) { .vp-bloco { padding: 1.375rem 1.5rem 1.5rem; } }
+.vp-bloco-titulo { font-size: 1rem; font-weight: 700; margin: 0 0 0.25rem; }
+.vp-bloco-texto { color: var(--p-tinta-suave); margin: 0 0 0.875rem; }
+.vp-acoes { display: grid; gap: 0.5rem; }
+@media (min-width: 576px) { .vp-acoes { display: flex; flex-wrap: wrap; align-items: flex-start; } }
+.vp-acoes-gestao { margin-bottom: 1rem; }
+.vp-detalhes > summary { list-style: none; }
+.vp-detalhes > summary::-webkit-details-marker { display: none; }
+
+.vp-campo + .vp-campo { margin-top: 1.125rem; }
+.vp-formulario .form-label { font-weight: 600; margin-bottom: 0.375rem; }
+.vp-pub .form-control {
+  min-height: 3rem;
+  border-color: var(--p-linha);
+  border-radius: var(--p-raio-menor);
+  padding: 0.625rem 0.875rem;
+  color: var(--p-tinta);
+  caret-color: var(--p-marca);
+  transition: border-color 0.18s, box-shadow 0.18s;
+}
+.vp-pub textarea.form-control { min-height: 4.5rem; }
+.vp-pub .form-control::placeholder { color: #627285; }
+.vp-pub .form-control:focus { border-color: var(--p-marca); box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.2); }
+.vp-pub .form-control.is-invalid { border-color: var(--vp-danger); }
+.vp-pub .invalid-feedback { color: var(--vp-danger); font-weight: 500; }
+.vp-pub .form-text { color: var(--p-tinta-suave); }
+
+.vp-pub .btn { border-radius: var(--p-raio-menor); font-weight: 600; min-height: 2.75rem; padding-inline: 1.125rem; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; }
+.vp-pub .btn:active { scale: 0.98; }
+.vp-botao-principal { width: 100%; min-height: 3.25rem !important; margin-top: 1.5rem; font-size: 1.0625rem; }
+.vp-botao-largo { width: 100%; }
+
+/* Envio em andamento: o botão continua focável, anuncia o novo texto e mostra um giro discreto. */
+.vp-pub .btn.vp-enviando { cursor: progress; opacity: 0.85; }
+.vp-pub .btn.vp-enviando::before {
+  content: "";
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: vp-gira 0.7s linear infinite;
+}
+@keyframes vp-gira { to { rotate: 360deg; } }
+
+/* Avisos de resultado */
+.vp-aviso {
+  border: 1px solid var(--p-linha);
+  background: var(--p-superficie);
+  border-radius: var(--p-raio-menor);
+  padding: 0.875rem 1.125rem;
+  margin-bottom: 1rem;
+}
+.vp-aviso-sucesso { border-color: #9fd3c9; background: var(--p-marca-clara); }
+.vp-aviso-titulo { font-weight: 700; margin: 0 0 0.125rem; }
+
+/* Transição entre as páginas do fluxo (navegadores com View Transitions entre documentos). */
+@view-transition { navigation: auto; }
+::view-transition-group(vp-comanda),
+::view-transition-group(vp-etapas) { animation-duration: 0.34s; animation-timing-function: var(--p-saida, ease-out); }
+::view-transition-old(vp-etapa) { animation: vp-etapa-sai 0.14s ease-in both; }
+::view-transition-new(vp-etapa) { animation: vp-etapa-entra 0.34s cubic-bezier(0.16, 1, 0.3, 1) both; }
+::view-transition-old(root),
+::view-transition-new(root) { animation-duration: 0.16s; }
+@keyframes vp-etapa-sai { to { opacity: 0; translate: 0 -4px; } }
+@keyframes vp-etapa-entra { from { opacity: 0; translate: 0 10px; } }
+
+/* Movimento reduzido: sem deslocamentos nem escala; ficam só esmaecimentos e mudanças de cor. */
+@media (prefers-reduced-motion: reduce) {
+  .vp-horarios li { animation-name: vp-esmaece; animation-delay: 0s; }
+  .vp-carimbo { animation-name: vp-esmaece; }
+  .vp-escolha:hover .vp-escolha-seta,
+  .vp-escolha:focus-visible .vp-escolha-seta { translate: none; }
+  .vp-pub .btn:active { scale: none; }
+  .vp-pub .btn.vp-enviando::before { animation-duration: 2s; }
+  ::view-transition-group(*) { animation-duration: 0s !important; }
+  ::view-transition-old(*),
+  ::view-transition-new(*) { animation: vp-esmaece 0.16s ease both !important; }
+  ::view-transition-old(*) { animation-direction: reverse !important; }
+}
+@keyframes vp-esmaece { from { opacity: 0; } }

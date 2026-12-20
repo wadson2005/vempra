@@ -4,6 +4,23 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Unreleased]
 
+### Alterado: novo visual das páginas públicas do cliente final
+
+- Agendamento, horário marcado, remarcação e "marcar igual da última vez" ganharam visual próprio
+  (`static/publico.css` e `static/publico.js`). O painel continua igual.
+- Topo com a identidade do estabelecimento: logo (quando cadastrada) ou as iniciais, nome e endereço.
+- Barra de etapas e uma comanda "Seu agendamento" que se preenche a cada escolha. No computador ela fica fixa na
+  coluna da direita; no celular aparece compacta acima da etapa, só depois da primeira escolha.
+- Dias numa faixa que rola de lado no celular (o dia escolhido fica centralizado) e em grade no computador.
+  Horários agrupados por turno (Manhã, Tarde, Noite), cada turno com título para o leitor de tela.
+- Animações: troca de etapa com transição entre páginas (View Transitions, nos navegadores que suportam), linha
+  recém-escolhida da comanda acende e esmaece, horários surgem em sequência curta e o carimbo "Agendado" pousa
+  na confirmação. Com movimento reduzido ficam só esmaecimentos e mudanças de cor.
+- Botões de envio continuam focáveis, trocam o texto para "Confirmando…" (ou "Cancelando…", "Remarcando…") e
+  impedem o segundo toque.
+- Acessibilidade: o título de cada etapa diz "etapa N de M" ao leitor de tela; os links "trocar" dizem o que
+  trocam; contraste de todos os textos novos acima de 4,5:1.
+
 ### Adicionado: "marcar igual da última vez", convites automáticos e valor recuperado
 
 - Link de retorno (`/voltar/...`): o cliente vê até 3 horários livres parecidos com os de costume (dia da semana,

@@ -1,0 +1,43 @@
+{# Peças da escolha de dia e horário, usadas no agendamento e na remarcação. #}
+
+{% set icone_seta %}<svg class="vp-escolha-seta" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>{% endset %}
+
+{# href_dia: endereço que termina pronto para receber a data (por exemplo "...&data="). #}
+{% macro seletor_dias(dias, dia, href_dia) %}
+<nav aria-label="Dias disponíveis" class="vp-dias">
+  <ul class="vp-dias-lista">
+    {% for d in dias %}
+    <li>
+      {% if d.aberto %}
+      <a class="vp-dia" href="{{ href_dia }}{{ d.data.isoformat() }}#horarios"
+         {% if dia == d.data %}aria-current="true"{% endif %} aria-label="{{ data_por_extenso(d.data) }}">
+        <span class="vp-dia-semana">{{ d.semana }}</span><span class="vp-dia-numero">{{ d.rotulo }}</span>
+      </a>
+      {% else %}
+      <span class="vp-dia vp-dia-fechado" aria-hidden="true">
+        <span class="vp-dia-semana">{{ d.semana }}</span><span class="vp-dia-numero">{{ d.rotulo }}</span>
+      </span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</nav>
+{% endmacro %}
+
+{# Horários livres agrupados por turno. href_horario termina pronto para receber o HH:MM. #}
+{% macro grade_horarios(horarios, href_horario, sufixo='', nivel=3) %}
+{% set turnos = [('Manhã', 0, 12), ('Tarde', 12, 18), ('Noite', 18, 24)] %}
+{% for nome, de, ate in turnos %}
+{% set do_turno = horarios | selectattr('inicio_em.hour', 'ge', de) | selectattr('inicio_em.hour', 'lt', ate) | list %}
+{% if do_turno %}
+<div class="vp-turno">
+  <h{{ nivel }} class="vp-turno-titulo">{{ nome }} <span class="vp-turno-total">{{ do_turno | length }} {{ 'horário' if do_turno | length == 1 else 'horários' }}</span></h{{ nivel }}>
+  <ul class="vp-horarios">
+    {% for h in do_turno %}
+    <li style="--i: {{ loop.index0 }}"><a class="vp-horario" href="{{ href_horario }}{{ h.inicio_em.strftime('%H:%M') }}{{ sufixo }}">{{ h.inicio_em.strftime('%H:%M') }}</a></li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endfor %}
+{% endmacro %}

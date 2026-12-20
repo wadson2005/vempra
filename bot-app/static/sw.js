@@ -1,8 +1,8 @@
 // Service worker do Vempra: torna o painel e a página de agendamento instaláveis e mostra
 // uma página amigável quando não há internet. Não guarda páginas em cache: agenda, dados de
 // clientes e telas com login sempre vêm do servidor.
-const CACHE = "vempra-v2";
-const ARQUIVOS = ["/offline", "/static/vempra.css", "/static/favicon.svg", "/static/icone-192.png"];
+const CACHE = "vempra-v3";
+const ARQUIVOS = ["/offline", "/static/vempra.css", "/static/publico.css", "/static/publico.js", "/static/favicon.svg", "/static/icone-192.png"];
 
 self.addEventListener("install", (evento) => {
   evento.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ARQUIVOS)));
