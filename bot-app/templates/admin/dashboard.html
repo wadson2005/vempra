@@ -185,6 +185,13 @@
         <div class="metric-value">{{ metricas.clientes_recorrentes }}</div>
       </div>
     </li>
+    <li class="col-6 col-xl-3">
+      <div class="metric-card h-100">
+        <div class="metric-label">Voltaram pelo convite</div>
+        <div class="metric-value">{{ metricas.retornos_recuperados }}</div>
+        <div class="text-secondary small">{% if metricas.valor_recuperado > 0 %}{{ (metricas.valor_recuperado)|reais }} em atendimentos{% else %}Atendimentos marcados pelo link de retorno{% endif %}</div>
+      </div>
+    </li>
   </ul>
 </div>
 

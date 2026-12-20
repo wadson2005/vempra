@@ -127,7 +127,7 @@ def test_tela_quem_deve_voltar_convite_e_atalho_do_ciclo(monkeypatch, tmp_path):
         assert "https://wa.me/5586900000001?text=" in tela.text
         convite = unquote(tela.text.split("https://wa.me/5586900000001?text=")[1].split('"')[0])
         assert convite.startswith("Olá, Carlos! Aqui é Barbearia-A. Já faz 30 dias desde a sua última visita (Corte).")
-        assert "https://teste.exemplo.com/agendar/barbearia-a" in convite
+        assert f"https://teste.exemplo.com/voltar/{corte_id}-" in convite
         assert "R$ 40,00" in tela.text
 
         # Serviços sem ciclo aparecem com a sugestão pelo nome; um clique aplica.

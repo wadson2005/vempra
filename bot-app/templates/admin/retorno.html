@@ -2,7 +2,7 @@
 {% block content %}
 <div class="mb-4">
   <h1 class="section-title mb-1">Quem deve voltar</h1>
-  <p class="text-secondary mb-0 texto-ajuda">Clientes que já passaram, ou estão chegando, na hora de voltar, pelo ritmo de cada um. Quem já tem horário marcado não aparece.</p>
+  <p class="text-secondary mb-0 texto-ajuda">Clientes que já passaram, ou estão chegando, na hora de voltar, pelo ritmo de cada um. Quem já tem horário marcado não aparece. O convite leva um link que mostra ao cliente horários parecidos com os de costume, para marcar com um toque.</p>
 </div>
 
 {% if is_superadmin and empresas|length > 1 %}
@@ -21,6 +21,13 @@
 {% if not empresa %}
 <p class="text-secondary">Escolha uma empresa para ver quem deve voltar.</p>
 {% else %}
+
+{% if recuperados and recuperados.retornos_recuperados %}
+<section class="panel-card p-3 mb-4 d-flex flex-column flex-md-row align-items-md-baseline gap-md-3" aria-labelledby="titulo-recuperado">
+  <h2 id="titulo-recuperado" class="h6 text-secondary fw-semibold mb-1">Voltaram pelo convite nos últimos 30 dias: <span class="d-block d-md-inline fs-3 fw-bold text-body">{{ recuperados.retornos_recuperados }} {{ 'cliente' if recuperados.retornos_recuperados == 1 else 'clientes' }}</span></h2>
+  {% if recuperados.valor_recuperado > 0 %}<p class="text-secondary small mb-0">{{ (recuperados.valor_recuperado)|reais }} em atendimentos concluídos, pelo preço de cada serviço.</p>{% endif %}
+</section>
+{% endif %}
 
 {% if lista.valor_em_risco > 0 %}
 <section class="panel-card p-3 mb-4 d-flex flex-column flex-md-row align-items-md-baseline gap-md-3" aria-labelledby="titulo-risco">

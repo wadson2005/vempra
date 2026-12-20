@@ -119,7 +119,7 @@ class UsuarioPainel(Base):
     empresa = relationship("Empresa")
 
 
-ORIGENS_AGENDAMENTO = {"online": "Página de agendamento", "painel": "Painel"}
+ORIGENS_AGENDAMENTO = {"online": "Página de agendamento", "painel": "Painel", "retorno": "Convite de retorno"}
 
 # Situações do agendamento, na ordem em que aparecem nos filtros e seletores.
 STATUS_AGENDAMENTO = {

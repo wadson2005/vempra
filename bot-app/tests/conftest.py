@@ -41,6 +41,7 @@ APP_MODULES = [
     "services.lembretes",
     "services.metricas",
     "services.notificacoes",
+    "services.retorno",
     "services.texto_utils",
     "services.usuarios",
     "integrations",

@@ -1,0 +1,47 @@
+{% extends 'publico/base.html' %}
+{% macro opcao(slot, profissional_slot, destaque=False) %}
+<form method="post" action="/voltar/{{ token }}">
+  <input type="hidden" name="horario" value="{{ slot.inicio_em.isoformat(timespec='minutes') }}" />
+  <input type="hidden" name="profissional" value="{{ profissional_slot.id if profissional_slot else '' }}" />
+  <button type="submit" class="vp-option w-100 text-start {% if destaque %}vp-option-destaque{% endif %}">
+    <span class="fw-semibold d-block">{{ data_por_extenso(slot.inicio_em.date()) }}, às {{ slot.inicio_em.strftime('%H:%M') }}</span>
+    <span class="small vp-muted">{{ servico.nome }}{% if profissional_slot %}, com {{ profissional_slot.nome }}{% endif %}. Toque para confirmar.</span>
+  </button>
+</form>
+{% endmacro %}
+{% block content %}
+
+<h1 class="h4 fw-bold mb-2">{% if primeiro_nome %}{{ primeiro_nome }}, vamos{% else %}Vamos{% endif %} marcar {{ servico.nome }}?</h1>
+<p class="vp-muted mb-3">Separamos horários parecidos com os que você costuma vir. Escolha um e pronto: seus dados já estão com {{ empresa.nome }}.</p>
+
+{% if aviso %}
+<div class="alert alert-warning" role="alert">{{ aviso }}</div>
+{% endif %}
+
+{% if vaga %}
+<section class="mb-4" aria-labelledby="titulo-vaga">
+  <h2 id="titulo-vaga" class="h5 fw-bold mb-2">Vaga que acabou de abrir</h2>
+  <p class="small vp-muted mb-2">Quem confirmar primeiro fica com ela.</p>
+  {{ opcao(vaga, profissional_vaga, True) }}
+</section>
+{% endif %}
+
+<section class="mb-4" aria-labelledby="titulo-sugestoes">
+  <h2 id="titulo-sugestoes" class="h5 fw-bold mb-2">{% if vaga %}Outros horários para você{% else %}Horários para você{% endif %}</h2>
+  {% if sugestoes %}
+  <ul class="list-unstyled d-grid gap-2 mb-0">
+    {% for slot in sugestoes %}
+    <li>{{ opcao(slot, profissional) }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="vp-muted mb-0">Não encontramos horários livres nas próximas semanas. Veja a agenda completa.</p>
+  {% endif %}
+</section>
+
+<a class="btn btn-outline-brand w-100" href="{{ link_outros }}">Ver outros horários</a>
+
+{% if empresa.telefone_whatsapp %}
+<p class="small vp-muted mt-4 mb-0">Dúvidas? <a href="https://wa.me/{{ empresa.telefone_whatsapp }}" rel="noopener noreferrer">Fale com {{ empresa.nome }} no WhatsApp</a>.</p>
+{% endif %}
+{% endblock %}

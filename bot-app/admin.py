@@ -1839,6 +1839,10 @@ async def retorno_page(request: Request, db: Session = Depends(get_db), _: None 
     """Quem deve voltar: clientes que vencem o ciclo nesta semana ou já passaram dele."""
     empresas, empresa = _base_empresa_contexto(db, request, _query_empresa_id(request))
     lista = quem_deve_voltar(db, empresa) if empresa else None
+    recuperados = None
+    if empresa:
+        agora = agora_local(empresa)
+        recuperados = calcular_metricas(db, empresa.id, agora - timedelta(days=30), agora)
     return templates.TemplateResponse(
         request,
         "admin/retorno.html",
@@ -1849,6 +1853,7 @@ async def retorno_page(request: Request, db: Session = Depends(get_db), _: None 
             empresa=empresa,
             selected_empresa_id=empresa.id if empresa else None,
             lista=lista,
+            recuperados=recuperados,
             sem_ciclo=servicos_sem_ciclo(db, empresa) if empresa else [],
             link_convite=(lambda retorno: link_convite_whatsapp(retorno, empresa)),
         ),

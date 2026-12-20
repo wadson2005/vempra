@@ -21,7 +21,7 @@ from core.config import settings
 from core.database import get_db
 from core.models import STATUS_ATIVOS, Agendamento, ClienteFinal, Empresa, Servico
 from core.rate_limit import excedeu_limite, ip_do_cliente
-from core.security import id_do_token_falta, id_do_token_gestao
+from core.security import id_do_token_falta, id_do_token_gestao, ids_do_token_retorno
 from core.tempo import agora_local
 from services.agenda import (
     agendar_servico,
@@ -35,6 +35,7 @@ from services.agenda import (
 from services.baixa import pode_marcar_falta_pelo_link
 from services.calendario import gerar_ics, link_google_agenda
 from services.notificacoes import avisar_agendamento, link_gestao
+from services.retorno import habito_do_cliente, horarios_sugeridos, profissional_do_habito
 from services.texto_utils import normalizar_telefone, telefone_valido
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -179,6 +180,10 @@ def _contexto_agendar(request, db, empresa: Empresa, params) -> dict:
         "dados": {},
     }
 
+    retorno = _retorno_da_sessao(request, db, empresa)
+    if retorno and servico and retorno[1].id == servico.id:
+        contexto["dados"] = {"nome": retorno[0].nome or "", "telefone": retorno[0].telefone}
+
     if not servico:
         contexto["etapa"] = "servico"
     elif profissionais and profissional_param is None:
@@ -270,6 +275,8 @@ async def agendar_enviar(request: Request, slug: str, background: BackgroundTask
         contexto["erros"] = erros
         return templates.TemplateResponse(request, "publico/agendar.html", contexto, status_code=400)
 
+    retorno = _retorno_da_sessao(request, db, empresa)
+    veio_do_retorno = retorno is not None and retorno[0].telefone == telefone and retorno[1].id == contexto["servico"].id
     agendamento, validacao = agendar_servico(
         db,
         empresa,
@@ -279,7 +286,7 @@ async def agendar_enviar(request: Request, slug: str, background: BackgroundTask
         profissional_id=contexto["profissional"].id if contexto["profissional"] else None,
         nome=dados["nome"],
         email=dados["email"] or None,
-        origem="online",
+        origem="retorno" if veio_do_retorno else "online",
         observacao=dados["observacao"] or None,
     )
     if not agendamento:
@@ -289,8 +296,163 @@ async def agendar_enviar(request: Request, slug: str, background: BackgroundTask
         )
         return templates.TemplateResponse(request, "publico/agendar.html", contexto, status_code=409)
 
+    if veio_do_retorno:
+        request.session.pop(CHAVE_SESSAO_RETORNO, None)
     background.add_task(avisar_agendamento, agendamento.id, "novo")
     return RedirectResponse(url=f"{link_gestao(agendamento.id)}?novo=1", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# "Marcar igual da última vez": o cliente abre o link do convite e confirma com um toque.
+# ---------------------------------------------------------------------------
+
+# Guarda o token do link de retorno quando o cliente prefere "Ver outros horários": o
+# agendamento feito pelo fluxo normal ainda conta como retorno e já vem com nome e telefone.
+CHAVE_SESSAO_RETORNO = "retorno"
+
+
+def _retorno_por_token(db, token: str) -> tuple[ClienteFinal, Servico] | None:
+    ids = ids_do_token_retorno(token, settings.session_secret_key)
+    if ids is None:
+        return None
+    cliente, servico = db.get(ClienteFinal, ids[0]), db.get(Servico, ids[1])
+    if not cliente or not servico or cliente.empresa_id != servico.empresa_id:
+        return None
+    return cliente, servico
+
+
+def _retorno_da_sessao(request: Request, db, empresa: Empresa) -> tuple[ClienteFinal, Servico] | None:
+    token = request.session.get(CHAVE_SESSAO_RETORNO)
+    retorno = _retorno_por_token(db, token) if token else None
+    return retorno if retorno and retorno[1].empresa_id == empresa.id else None
+
+
+def _proximo_agendamento(db, empresa: Empresa, cliente_id: int) -> Agendamento | None:
+    return (
+        db.query(Agendamento)
+        .filter(
+            Agendamento.empresa_id == empresa.id,
+            Agendamento.cliente_final_id == cliente_id,
+            Agendamento.status.in_(STATUS_ATIVOS),
+            Agendamento.data_hora > agora_local(empresa),
+        )
+        .order_by(Agendamento.data_hora.asc())
+        .first()
+    )
+
+
+def _momento_ou_none(valor) -> datetime | None:
+    """Horário no formato do formulário e do link de vaga (2026-12-21T09:00), em minutos cheios."""
+    try:
+        momento = datetime.fromisoformat((valor or "").strip())
+    except ValueError:
+        return None
+    return momento.replace(second=0, microsecond=0, tzinfo=None)
+
+
+def _contexto_voltar(request, db, token, cliente, servico, params, aviso: str | None = None) -> dict:
+    """Até 3 horários parecidos com o costume do cliente e, se o link oferece uma vaga, ela em primeiro lugar."""
+    empresa = servico.empresa
+    habito = habito_do_cliente(db, empresa, cliente.id, servico.id)
+    profissional = profissional_do_habito(db, empresa, habito)
+    sugestoes = horarios_sugeridos(db, empresa, servico, habito, profissional.id if profissional else None)
+    if profissional and not sugestoes:
+        profissional = None
+        sugestoes = horarios_sugeridos(db, empresa, servico, habito)
+
+    vaga, profissional_vaga = None, None
+    momento_vaga = _momento_ou_none(params.get("horario"))
+    if momento_vaga:
+        profissional_vaga_id = _int_ou_none(params.get("profissional")) or None
+        profissional_vaga = next((p for p in profissionais_ativos(db, empresa.id) if p.id == profissional_vaga_id), None)
+        livres = _horarios_do_dia(db, empresa, servico, momento_vaga.date(), profissional_vaga.id if profissional_vaga else None)
+        vaga = next((slot for slot in livres if slot.inicio_em == momento_vaga), None)
+        if vaga:
+            sugestoes = [slot for slot in sugestoes if slot.inicio_em != vaga.inicio_em]
+        elif not aviso:
+            aviso = "Essa vaga já foi preenchida. Veja outros horários perto do seu costume."
+
+    profissionais = profissionais_ativos(db, empresa.id)
+    outros = {"servico": servico.id}
+    if profissionais:
+        outros["profissional"] = profissional.id if profissional else 0
+    return {
+        "request": request,
+        "title": f"Marcar {servico.nome} - {empresa.nome}",
+        "empresa": empresa,
+        "servico": servico,
+        "primeiro_nome": (cliente.nome or "").split(" ")[0],
+        "profissional": profissional,
+        "sugestoes": sugestoes,
+        "vaga": vaga,
+        "profissional_vaga": profissional_vaga,
+        "aviso": aviso,
+        "token": token,
+        "link_outros": f"/agendar/{empresa.slug}?{qs(**outros)}",
+    }
+
+
+def _abrir_retorno(db, token: str):
+    """(cliente, serviço, destino): destino é para onde mandar quando o link não serve para marcar."""
+    retorno = _retorno_por_token(db, token)
+    if not retorno:
+        return None, None, None
+    cliente, servico = retorno
+    empresa = servico.empresa
+    if not empresa.ativo:
+        return cliente, servico, "indisponivel"
+    if not servico.ativo or servico.excluido_em is not None:
+        return cliente, servico, f"/agendar/{empresa.slug}"
+    proximo = _proximo_agendamento(db, empresa, cliente.id)
+    if proximo:
+        return cliente, servico, link_gestao(proximo.id)
+    return cliente, servico, None
+
+
+@router.get("/voltar/{token}", response_class=HTMLResponse)
+async def voltar_pagina(request: Request, token: str, db: Session = Depends(get_db)):
+    cliente, servico, destino = _abrir_retorno(db, token)
+    if not cliente:
+        return _pagina_indisponivel(request)
+    if destino == "indisponivel":
+        return _pagina_indisponivel(request, servico.empresa)
+    if destino:
+        return RedirectResponse(url=destino, status_code=303)
+    request.session[CHAVE_SESSAO_RETORNO] = token
+    contexto = _contexto_voltar(request, db, token, cliente, servico, request.query_params)
+    return templates.TemplateResponse(request, "publico/voltar.html", contexto)
+
+
+@router.post("/voltar/{token}", response_class=HTMLResponse)
+async def voltar_marcar(request: Request, token: str, background: BackgroundTasks, db: Session = Depends(get_db)):
+    cliente, servico, destino = _abrir_retorno(db, token)
+    if not cliente:
+        return _pagina_indisponivel(request)
+    if destino == "indisponivel":
+        return _pagina_indisponivel(request, servico.empresa)
+    if destino:
+        return RedirectResponse(url=destino, status_code=303)
+    empresa = servico.empresa
+
+    form = await request.form()
+    inicio = _momento_ou_none(form.get("horario"))
+    profissional_id = _int_ou_none(form.get("profissional")) or None
+    if excedeu_limite(f"ratelimit:agendar:{ip_do_cliente(request)}", limite=10, janela_segundos=600):
+        aviso, status = "Muitas tentativas seguidas. Aguarde alguns minutos e tente de novo.", 429
+    elif not inicio or not _dentro_da_janela(empresa, inicio.date()):
+        aviso, status = "Escolha um dos horários abaixo.", 400
+    else:
+        agendamento, _ = agendar_servico(
+            db, empresa, servico, cliente.telefone, inicio, profissional_id=profissional_id, origem="retorno"
+        )
+        if agendamento:
+            request.session.pop(CHAVE_SESSAO_RETORNO, None)
+            background.add_task(avisar_agendamento, agendamento.id, "novo")
+            return RedirectResponse(url=f"{link_gestao(agendamento.id)}?novo=1", status_code=303)
+        aviso, status = "Esse horário acabou de ser preenchido. Escolha outro abaixo.", 409
+
+    contexto = _contexto_voltar(request, db, token, cliente, servico, {}, aviso=aviso)
+    return templates.TemplateResponse(request, "publico/voltar.html", contexto, status_code=status)
 
 
 # ---------------------------------------------------------------------------

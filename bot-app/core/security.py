@@ -59,3 +59,29 @@ def token_falta(agendamento_id: int, chave: str) -> str:
 
 def id_do_token_falta(token: str, chave: str) -> int | None:
     return _id_do_token("falta", token, chave)
+
+
+def token_retorno(cliente_id: int, servico_id: int, chave: str) -> str:
+    """Token do link "marcar igual da última vez": o serviço seguido do token assinado do cliente.
+
+    O serviço entra na finalidade, então trocar o número do serviço no link invalida a assinatura.
+    """
+    return f"{servico_id}-{_token_assinado(f'retorno:{servico_id}', cliente_id, chave)}"
+
+
+def ids_do_token_retorno(token: str, chave: str) -> tuple[int, int] | None:
+    """(cliente_id, servico_id) se o token for válido; None caso contrário."""
+    servico_texto, _, resto = (token or "").partition("-")
+    if not servico_texto.isdigit() or len(token) > 80:
+        return None
+    cliente_id = _id_do_token(f"retorno:{servico_texto}", resto, chave)
+    return (cliente_id, int(servico_texto)) if cliente_id is not None else None
+
+
+def token_descadastro(cliente_id: int, chave: str) -> str:
+    """Token do link "não quero mais receber convites", presente em todo convite por e-mail."""
+    return _token_assinado("descadastro", cliente_id, chave)
+
+
+def id_do_token_descadastro(token: str, chave: str) -> int | None:
+    return _id_do_token("descadastro", token, chave)
