@@ -24,6 +24,7 @@ from core.schema import ensure_schema
 from services.assinatura import PRECO_MENSAL_FORMATADO
 from services.baixa import concluir_atendimentos_passados, enviar_resumos_do_dia
 from services.configuracoes import obter_configuracao
+from services.convites import enviar_convites_de_retorno
 from services.lembretes import enviar_lembretes_pendentes
 from services.usuarios import PAPEL_OPERADOR, criar_usuario
 
@@ -218,7 +219,7 @@ _lembretes_task: asyncio.Task | None = None
 
 
 async def _loop_lembretes():
-    """Laço de fundo: lembretes, baixa automática e resumo do dia, cada um com o próprio tratamento de erro."""
+    """Laço de fundo: lembretes, baixa automática, convites de retorno e resumo do dia, cada um com o próprio tratamento de erro."""
     while True:
         db = SessionLocal()
         intervalo_minutos = settings.lembrete_intervalo_minutos
@@ -238,6 +239,13 @@ async def _loop_lembretes():
             except Exception:
                 db.rollback()
                 logger.exception("Falha na baixa automática dos atendimentos")
+            try:
+                convites = await enviar_convites_de_retorno(db)
+                if convites:
+                    logger.info("Convites de retorno enviados: %s", convites)
+            except Exception:
+                db.rollback()
+                logger.exception("Falha no envio dos convites de retorno")
             try:
                 resumos = await enviar_resumos_do_dia(db)
                 if resumos:

@@ -10,6 +10,7 @@ from core.models import STATUS_ATIVOS, STATUS_SEM_ATENDIMENTO, Agendamento, Clie
 from core.tempo import agora_local, agora_utc
 
 from .agenda import PERIODOS
+from .assinatura import valor_em_reais
 
 DIAS_SEMANA_PT = ("Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado", "Domingo")
 HORA_INICIO_TARDE = PERIODOS["tarde"][0].hour
@@ -34,6 +35,9 @@ class MetricasPeriodo:
     horario_mais_solicitado: str | None = None
     periodo_tarde_percentual: float = 0.0
     dia_semana_mais_movimentado: str | None = None
+    # Atendimentos concluídos que vieram de um convite de retorno, e quanto valeram pelo preço do serviço.
+    retornos_recuperados: int = 0
+    valor_recuperado: float = 0.0
 
     @property
     def taxa_cancelamento(self) -> float:
@@ -86,6 +90,19 @@ def calcular_metricas(db, empresa_id: int | None, data_inicio: datetime, data_fi
 
     clientes_recorrentes = _contar_clientes_recorrentes(db, empresa_id, data_inicio, data_fim)
 
+    retornos_recuperados, valor_recuperado = (
+        db.query(func.count(Agendamento.id), func.coalesce(func.sum(Servico.preco), 0))
+        .join(Servico, Agendamento.servico_id == Servico.id)
+        .filter(
+            Agendamento.data_hora >= data_inicio,
+            Agendamento.data_hora <= data_fim,
+            Agendamento.origem == "retorno",
+            Agendamento.status == "concluido",
+            *_filtro_empresa(Agendamento.empresa_id, empresa_id),
+        )
+        .one()
+    )
+
     servico_mais_solicitado = None
     servico_mais_solicitado_percentual = 0.0
     horario_mais_solicitado = None
@@ -136,6 +153,8 @@ def calcular_metricas(db, empresa_id: int | None, data_inicio: datetime, data_fi
         horario_mais_solicitado=horario_mais_solicitado,
         periodo_tarde_percentual=periodo_tarde_percentual,
         dia_semana_mais_movimentado=dia_semana_mais_movimentado,
+        retornos_recuperados=retornos_recuperados or 0,
+        valor_recuperado=float(valor_recuperado or 0),
     )
 
 
@@ -243,6 +262,13 @@ def gerar_insights(db, empresa_id: int | None) -> list[str]:
             f"{metricas_30d.faltas} {'cliente faltou' if metricas_30d.faltas == 1 else 'clientes faltaram'} nos últimos 30 dias "
             f"({100 * metricas_30d.taxa_falta:.0f}% dos horários que já passaram)."
         )
+
+    if metricas_30d.retornos_recuperados:
+        quantidade = metricas_30d.retornos_recuperados
+        texto = f"{quantidade} {'cliente voltou' if quantidade == 1 else 'clientes voltaram'} pelo convite de retorno nos últimos 30 dias"
+        if metricas_30d.valor_recuperado:
+            texto += f", somando {valor_em_reais(round(metricas_30d.valor_recuperado * 100))}"
+        insights.append(texto + ".")
 
     clientes_inativos = listar_clientes_inativos(db, empresa_id, DIAS_INATIVIDADE_INSIGHT)
     if clientes_inativos:

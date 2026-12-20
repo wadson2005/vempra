@@ -20,6 +20,8 @@ balcão e configuram serviços, horários e equipe.
   informado e o envio configurado, recebe confirmação e lembrete, com os botões "Confirmo" e "Não vou conseguir
   ir" (este cancela e libera o horário).
 - Pode **adicionar o horário à agenda do celular** (Google Agenda ou arquivo `.ics`), que avisa 2 horas antes.
+- Pelo link do convite, **marca de novo com um toque**: a página sugere horários parecidos com os de costume (dia
+  da semana, turno e profissional). Todo convite por e-mail traz um link para sair da lista.
 
 **Para o dono e a equipe** (painel em `/admin`)
 - Cadastro guiado: conta → estabelecimento → serviços → horários → abrir agenda (exige ao menos um serviço).
@@ -31,6 +33,9 @@ balcão e configuram serviços, horários e equipe.
   link "Faltou" do **resumo do dia**, que o dono recebe por e-mail depois do fechamento, sem precisar de login.
 - **Quem deve voltar**: pelo ritmo de cada cliente (ou pelo ciclo do serviço), lista quem passou da hora de
   voltar, com o valor em jogo e o botão "Convidar pelo WhatsApp", que abre a mensagem pronta para a pessoa enviar.
+  **Convites automáticos por e-mail** (opcionais): no máximo dois por ciclo para quem passou da hora e, quando um
+  horário é cancelado com menos de 48 horas, a vaga oferecida a até 5 clientes que estão para voltar.
+  O Início mostra quantos clientes **voltaram pelo convite** e quanto isso rendeu.
 - Serviços, profissionais (cada um atende um cliente por vez), horários com almoço e folgas por data, clientes,
   usuários do painel com papéis `admin` e `operador`, métricas, insights e clientes inativos.
 - Pausar a agenda online a qualquer momento.

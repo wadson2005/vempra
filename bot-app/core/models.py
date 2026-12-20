@@ -44,6 +44,8 @@ class Empresa(Base):
     # Resumo do dia por e-mail para o dono, com o link "Faltou" em cada atendimento.
     resumo_diario_email = Column(Boolean, default=True)
     resumo_diario_enviado_em = Column(Date)  # dia local do último resumo enviado
+    # Convites automáticos por e-mail para quem passou da hora de voltar e quando abre uma vaga em cima da hora.
+    convite_retorno_email = Column(Boolean, default=False)
     # Últimos dias cobertos (inclusive): teste grátis e período pago da assinatura.
     teste_ate = Column(Date, default=fim_do_teste_gratis)
     assinatura_paga_ate = Column(Date)
@@ -97,6 +99,8 @@ class ClienteFinal(Base):
     telefone = Column(String, nullable=False)
     nome = Column(String)
     email = Column(String, nullable=True)
+    # Pediu, pelo link do e-mail, para não receber mais convites desta empresa.
+    convites_recusados_em = Column(DateTime)
     criado_em = Column(DateTime, default=agora_utc)
 
     agendamentos = relationship("Agendamento", back_populates="cliente_final")
@@ -119,7 +123,7 @@ class UsuarioPainel(Base):
     empresa = relationship("Empresa")
 
 
-ORIGENS_AGENDAMENTO = {"online": "Página de agendamento", "painel": "Painel"}
+ORIGENS_AGENDAMENTO = {"online": "Página de agendamento", "painel": "Painel", "retorno": "Convite de retorno"}
 
 # Situações do agendamento, na ordem em que aparecem nos filtros e seletores.
 STATUS_AGENDAMENTO = {
@@ -161,6 +165,29 @@ class Agendamento(Base):
     servico = relationship("Servico")
     profissional = relationship("Profissional")
     cliente_final = relationship("ClienteFinal")
+
+
+TIPOS_CONVITE = {"retorno": "Hora de voltar", "vaga": "Vaga em cima da hora"}
+
+
+class ConviteRetorno(Base):
+    """Convite por e-mail já enviado, para não repetir.
+
+    `ultima_visita` é a visita que originou o convite: identifica o ciclo (no máximo dois convites
+    de retorno por ciclo). Em convite de vaga, `agendamento_vaga_id` é o agendamento cancelado.
+    """
+
+    __tablename__ = "convites_retorno"
+    __table_args__ = (Index("ix_convites_retorno_empresa_cliente", "empresa_id", "cliente_final_id"),)
+
+    id = Column(Integer, primary_key=True)
+    empresa_id = Column(Integer, ForeignKey("empresas.id"), nullable=False)
+    cliente_final_id = Column(Integer, ForeignKey("clientes_finais.id"), nullable=False)
+    servico_id = Column(Integer, ForeignKey("servicos.id"), nullable=False)
+    tipo = Column(String, nullable=False)  # chaves de TIPOS_CONVITE
+    ultima_visita = Column(DateTime)
+    agendamento_vaga_id = Column(Integer, ForeignKey("agendamentos.id"), index=True)
+    enviado_em = Column(DateTime, default=agora_utc)
 
 
 class PagamentoAssinatura(Base):

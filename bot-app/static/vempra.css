@@ -82,6 +82,7 @@ body.vp {
 }
 .vp-option:hover, .vp-option:focus-visible { border-color: var(--vp-brand); background: var(--vp-soft); }
 .vp-option[aria-current="true"] { border-color: var(--vp-brand); background: var(--vp-soft); box-shadow: inset 0 0 0 1px var(--vp-brand); }
+.vp-option-destaque { border-color: var(--vp-brand); box-shadow: inset 0 0 0 1px var(--vp-brand); }
 
 .vp-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.4rem, 1fr)); gap: .5rem; }
 .vp-day { text-align: center; padding: .55rem .25rem; }

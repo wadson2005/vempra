@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import false, func, or_
 from sqlalchemy.exc import IntegrityError
@@ -28,6 +28,7 @@ from core.models import (
     STATUS_SEM_ATENDIMENTO,
     Agendamento,
     ClienteFinal,
+    ConviteRetorno,
     Empresa,
     Profissional,
     Servico,
@@ -46,6 +47,7 @@ from services.assinatura import (
     valor_em_reais,
 )
 from services.configuracoes import atualizar_configuracao, obter_configuracao
+from services.convites import convites_enviados, oferecer_vaga
 from services.metricas import calcular_metricas, filtros_sem_baixa, gerar_insights, listar_clientes_inativos
 from services.agenda import (
     agendar_servico,
@@ -397,7 +399,7 @@ def _excluir_empresa_em_cascata(db, empresa: Empresa) -> None:
     descadastrar) sem acumular lixo no banco — "desativar" (`Empresa.ativo`)
     não serve pra isso, porque mantém os dados. Ordem de exclusão respeita as
     FKs: agendamentos primeiro (referenciam cliente, serviço e profissional),
-    depois clientes, serviços, profissionais e pagamentos da assinatura.
+    depois clientes, serviços, profissionais e pagamentos da assinatura. Convites enviados saem antes.
 
     Usuários do painel vinculados a essa empresa não são apagados — ficam sem
     empresa (mesmo estado de quem ainda não cadastrou nenhuma), podem vincular
@@ -405,6 +407,7 @@ def _excluir_empresa_em_cascata(db, empresa: Empresa) -> None:
     """
     empresa_id = empresa.id
 
+    db.query(ConviteRetorno).filter(ConviteRetorno.empresa_id == empresa_id).delete(synchronize_session=False)
     db.query(Agendamento).filter(Agendamento.empresa_id == empresa_id).delete(synchronize_session=False)
     db.query(ClienteFinal).filter(ClienteFinal.empresa_id == empresa_id).delete(synchronize_session=False)
     db.query(Servico).filter(Servico.empresa_id == empresa_id).delete(synchronize_session=False)
@@ -1008,9 +1011,10 @@ async def configurar_lembretes_submit(request: Request, db: Session = Depends(ge
     form = await request.form()
     empresa.lembrete_canal_email = parse_bool(form.get("lembrete_canal_email"))
     empresa.resumo_diario_email = parse_bool(form.get("resumo_diario_email"))
+    empresa.convite_retorno_email = parse_bool(form.get("convite_retorno_email"))
     db.commit()
 
-    return RedirectResponse(url="/admin/configurar?message=Lembretes e resumo do dia atualizados.", status_code=303)
+    return RedirectResponse(url="/admin/configurar?message=Lembretes, resumo do dia e convites atualizados.", status_code=303)
 
 
 DIAS_DA_SEMANA = ("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")
@@ -1482,7 +1486,9 @@ def _voltar_sem_avisos(voltar: str) -> str:
 
 
 @admin_app.post("/agendamentos/{agendamento_id}/status")
-async def agendamento_status_submit(request: Request, agendamento_id: int, db: Session = Depends(get_db), _: None = Depends(require_admin)):
+async def agendamento_status_submit(
+    request: Request, agendamento_id: int, background: BackgroundTasks, db: Session = Depends(get_db), _: None = Depends(require_admin)
+):
     form = await request.form()
     status = (form.get("status") or "").strip()
     if status not in STATUS_AGENDAMENTO:
@@ -1492,9 +1498,12 @@ async def agendamento_status_submit(request: Request, agendamento_id: int, db: S
     voltar = _voltar_sem_avisos(form.get("voltar") or f"/admin/agendamentos?empresa_id={agendamento.empresa_id}")
     separador = "&" if "?" in voltar else "?"
 
+    cancelando = status == "cancelado" and agendamento.status != "cancelado"
     erro = alterar_situacao(db, agendamento, status)
     if erro:
         return RedirectResponse(url=f"{voltar}{separador}error={quote(erro)}", status_code=303)
+    if cancelando:
+        background.add_task(oferecer_vaga, agendamento.id)
     cliente = agendamento.cliente_final.nome or "Cliente"
     acao = "compareceu" if status == "concluido" else _status_agendamento_rotulo(status).lower()
     mensagem = f"{cliente}, {agendamento.data_hora:%H:%M}: {acao}."
@@ -1839,6 +1848,11 @@ async def retorno_page(request: Request, db: Session = Depends(get_db), _: None 
     """Quem deve voltar: clientes que vencem o ciclo nesta semana ou já passaram dele."""
     empresas, empresa = _base_empresa_contexto(db, request, _query_empresa_id(request))
     lista = quem_deve_voltar(db, empresa) if empresa else None
+    recuperados, convites_30d = None, 0
+    if empresa:
+        agora = agora_local(empresa)
+        recuperados = calcular_metricas(db, empresa.id, agora - timedelta(days=30), agora)
+        convites_30d = convites_enviados(db, empresa.id, agora_utc() - timedelta(days=30))
     return templates.TemplateResponse(
         request,
         "admin/retorno.html",
@@ -1849,10 +1863,25 @@ async def retorno_page(request: Request, db: Session = Depends(get_db), _: None 
             empresa=empresa,
             selected_empresa_id=empresa.id if empresa else None,
             lista=lista,
+            recuperados=recuperados,
+            convites_30d=convites_30d,
+            email_configurado=email_configurado(obter_configuracao(db)),
             sem_ciclo=servicos_sem_ciclo(db, empresa) if empresa else [],
             link_convite=(lambda retorno: link_convite_whatsapp(retorno, empresa)),
         ),
     )
+
+
+@admin_app.post("/retorno/convites")
+async def retorno_ligar_convites(request: Request, db: Session = Depends(get_db), _: None = Depends(require_papel_admin)):
+    """Atalho de "Quem deve voltar": liga os convites automáticos por e-mail."""
+    _, empresa = _base_empresa_contexto(db, request, _query_empresa_id(request))
+    if not empresa:
+        return RedirectResponse(url="/admin/retorno", status_code=303)
+    empresa.convite_retorno_email = True
+    db.commit()
+    mensagem = "Convites automáticos ligados. Para desligar, use Minha agenda, Lembretes, resumo do dia e convites."
+    return RedirectResponse(url=f"/admin/retorno?empresa_id={empresa.id}&message={quote(mensagem)}", status_code=303)
 
 
 @admin_app.post("/servicos/{servico_id}/ciclo")

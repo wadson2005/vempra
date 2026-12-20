@@ -19,10 +19,12 @@ from urllib.parse import quote
 from sqlalchemy import or_
 from sqlalchemy.orm import contains_eager, joinedload
 
+from core.config import settings
 from core.models import STATUS_ATIVOS, Agendamento, ClienteFinal, Empresa, Profissional, Servico
+from core.security import token_retorno
 from core.tempo import agora_local
 
-from .notificacoes import link_agenda
+from .agenda import SlotDisponivel, obter_slots_disponiveis, profissionais_ativos
 from .texto_utils import normalizar_telefone, telefone_valido
 
 # Visitas no mesmo serviço a partir das quais o ritmo do próprio cliente substitui o do serviço.
@@ -36,6 +38,9 @@ ATRASO_MAXIMO_DIAS = 180
 INTERVALOS_RECENTES = 6
 # "Vence esta semana": vence hoje ou nos próximos dias.
 DIAS_VENCE_EM_BREVE = 7
+# Horários sugeridos no link "marcar igual da última vez": quantos e até quantos dias à frente.
+SUGESTOES_POR_LINK = 3
+DIAS_BUSCA_SUGESTOES = 21
 
 DIAS_DA_SEMANA = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
 
@@ -172,15 +177,9 @@ def montar_retorno(cliente, servico, agendamentos: list[Agendamento], hoje: date
     )
 
 
-def quem_deve_voltar(db, empresa: Empresa, agora: datetime | None = None) -> QuemDeveVoltar:
-    """Clientes da empresa que vencem o ciclo nesta semana ou já passaram dele, sem nada marcado à frente.
-
-    Um cliente aparece uma vez só, pelo serviço mais atrasado. `agora` é o horário local da empresa.
-    """
-    agora = agora or agora_local(empresa)
-    hoje = agora.date()
-
-    realizados = (
+def _realizados(db, empresa: Empresa, agora: datetime, *filtros) -> list[Agendamento]:
+    """Atendimentos realizados de serviços ativos da empresa, do mais antigo ao mais novo."""
+    return (
         db.query(Agendamento)
         .join(Servico, Agendamento.servico_id == Servico.id)
         .options(
@@ -190,9 +189,9 @@ def quem_deve_voltar(db, empresa: Empresa, agora: datetime | None = None) -> Que
             Agendamento.empresa_id == empresa.id,
             # Mais antigo que isso não entra em nenhum grupo: ciclo máximo mais atraso máximo.
             Agendamento.data_hora >= agora - timedelta(days=CICLO_MAXIMO_DIAS + ATRASO_MAXIMO_DIAS),
-            Servico.ciclo_retorno_dias.isnot(None),
             Servico.ativo.is_(True),
             Servico.excluido_em.is_(None),
+            *filtros,
             or_(
                 Agendamento.status == "concluido",
                 Agendamento.status.in_(STATUS_ATIVOS) & (Agendamento.data_hora <= agora),
@@ -201,6 +200,16 @@ def quem_deve_voltar(db, empresa: Empresa, agora: datetime | None = None) -> Que
         .order_by(Agendamento.data_hora.asc())
         .all()
     )
+
+
+def quem_deve_voltar(db, empresa: Empresa, agora: datetime | None = None) -> QuemDeveVoltar:
+    """Clientes da empresa que vencem o ciclo nesta semana ou já passaram dele, sem nada marcado à frente.
+
+    Um cliente aparece uma vez só, pelo serviço mais atrasado. `agora` é o horário local da empresa.
+    """
+    agora = agora or agora_local(empresa)
+    hoje = agora.date()
+    realizados = _realizados(db, empresa, agora, Servico.ciclo_retorno_dias.isnot(None))
     com_horario_marcado = {
         cliente_id
         for (cliente_id,) in db.query(Agendamento.cliente_final_id).filter(
@@ -247,6 +256,69 @@ def servicos_sem_ciclo(db, empresa: Empresa) -> list[tuple[Servico, int | None]]
     return [(servico, sugerir_ciclo(servico.nome)) for servico in servicos]
 
 
+@dataclass
+class Habito:
+    """Como o cliente costuma vir para um serviço: dia da semana, turno e profissional mais frequentes."""
+
+    dia_semana: int | None = None
+    turno: str | None = None
+    profissional: Profissional | None = None
+
+
+def habito_do_cliente(db, empresa: Empresa, cliente_id: int, servico_id: int, agora: datetime | None = None) -> Habito:
+    """Hábito tirado dos atendimentos realizados do cliente nesse serviço; vazio para quem nunca fez."""
+    agora = agora or agora_local(empresa)
+    visitas = _realizados(db, empresa, agora, Agendamento.cliente_final_id == cliente_id, Agendamento.servico_id == servico_id)
+    return Habito(
+        dia_semana=_mais_comum(a.data_hora.weekday() for a in visitas),
+        turno=_mais_comum(_turno(a.data_hora) for a in visitas),
+        profissional=_mais_comum(a.profissional for a in visitas),
+    )
+
+
+def profissional_do_habito(db, empresa: Empresa, habito: Habito) -> Profissional | None:
+    """O profissional de costume, se ainda atende na empresa."""
+    if habito.profissional is None:
+        return None
+    return next((p for p in profissionais_ativos(db, empresa.id) if p.id == habito.profissional.id), None)
+
+
+def horarios_sugeridos(
+    db, empresa: Empresa, servico: Servico, habito: Habito, profissional_id: int | None = None, limite: int = SUGESTOES_POR_LINK
+) -> list[SlotDisponivel]:
+    """Até `limite` horários livres, um por dia, dando preferência ao dia da semana e ao turno de costume.
+
+    Entre horários igualmente parecidos com o hábito, vence o mais próximo. Devolve em ordem de data.
+    """
+    livres = obter_slots_disponiveis(
+        db, empresa, servico, dias_busca=DIAS_BUSCA_SUGESTOES, limite=2000, profissional_id=profissional_id
+    )
+
+    def distancia_do_habito(slot: SlotDisponivel) -> int:
+        distancia = 0
+        if habito.dia_semana is not None and slot.inicio_em.weekday() != habito.dia_semana:
+            distancia += 2
+        if habito.turno and _turno(slot.inicio_em) != habito.turno:
+            distancia += 1
+        return distancia
+
+    escolhidos: list[SlotDisponivel] = []
+    dias_usados: set[date] = set()
+    for slot in sorted(livres, key=lambda s: (distancia_do_habito(s), s.inicio_em)):
+        if slot.inicio_em.date() in dias_usados:
+            continue
+        escolhidos.append(slot)
+        dias_usados.add(slot.inicio_em.date())
+        if len(escolhidos) >= limite:
+            break
+    return sorted(escolhidos, key=lambda s: s.inicio_em)
+
+
+def link_retorno(cliente_id: int, servico_id: int) -> str:
+    """Link "marcar igual da última vez": abre horários parecidos com o hábito do cliente nesse serviço."""
+    return f"{settings.public_base_url}/voltar/{token_retorno(cliente_id, servico_id, settings.session_secret_key)}"
+
+
 def mensagem_convite(retorno: Retorno, empresa: Empresa, link: str) -> str:
     primeiro_nome = (retorno.cliente.nome or "").split(" ")[0]
     saudacao = f"Olá, {primeiro_nome}!" if primeiro_nome else "Olá!"
@@ -259,10 +331,11 @@ def mensagem_convite(retorno: Retorno, empresa: Empresa, link: str) -> str:
 def link_convite_whatsapp(retorno: Retorno, empresa: Empresa) -> str | None:
     """Abre o WhatsApp de quem clicou com a mensagem pronta para o cliente. Quem envia é a pessoa.
 
+    O link da mensagem já abre horários parecidos com os de costume do cliente.
     None quando o telefone não forma um número internacional válido (sem DDD, por exemplo).
     """
     numero = normalizar_telefone(retorno.cliente.telefone)
     if not telefone_valido(numero):
         return None
-    texto = mensagem_convite(retorno, empresa, link_agenda(empresa))
+    texto = mensagem_convite(retorno, empresa, link_retorno(retorno.cliente.id, retorno.servico.id))
     return f"https://wa.me/{numero}?text={quote(texto)}"

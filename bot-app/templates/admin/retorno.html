@@ -2,7 +2,7 @@
 {% block content %}
 <div class="mb-4">
   <h1 class="section-title mb-1">Quem deve voltar</h1>
-  <p class="text-secondary mb-0 texto-ajuda">Clientes que já passaram, ou estão chegando, na hora de voltar, pelo ritmo de cada um. Quem já tem horário marcado não aparece.</p>
+  <p class="text-secondary mb-0 texto-ajuda">Clientes que já passaram, ou estão chegando, na hora de voltar, pelo ritmo de cada um. Quem já tem horário marcado não aparece. O convite leva um link que mostra ao cliente horários parecidos com os de costume, para marcar com um toque.</p>
 </div>
 
 {% if is_superadmin and empresas|length > 1 %}
@@ -21,6 +21,30 @@
 {% if not empresa %}
 <p class="text-secondary">Escolha uma empresa para ver quem deve voltar.</p>
 {% else %}
+
+{% set pode_configurar = is_superadmin or usuario_papel == 'admin' %}
+{% if not empresa.convite_retorno_email %}
+<section class="panel-card p-3 p-lg-4 mb-4 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3" aria-labelledby="titulo-convites">
+  <div>
+    <h2 id="titulo-convites" class="h6 fw-bold mb-1">Convide sem precisar lembrar</h2>
+    <p class="text-secondary small mb-0 texto-ajuda">Com os convites automáticos, o Vempra manda um e-mail a quem passou da hora de voltar, no máximo duas vezes por ciclo, e avisa quem está para voltar quando um horário é cancelado em cima da hora. Só para clientes com e-mail; todo convite traz um link para a pessoa sair da lista.</p>
+  </div>
+  {% if pode_configurar %}
+  <form method="post" action="/admin/retorno/convites?empresa_id={{ empresa.id }}" class="flex-shrink-0">
+    <button type="submit" class="btn btn-brand">Ligar convites automáticos</button>
+  </form>
+  {% endif %}
+</section>
+{% else %}
+<p class="text-secondary small mb-4">Convites automáticos por e-mail ligados{% if not email_configurado %}, mas o envio de e-mails ainda não foi ativado pela equipe do Vempra{% endif %}: {{ convites_30d }} {{ 'convite enviado' if convites_30d == 1 else 'convites enviados' }} nos últimos 30 dias.{% if pode_configurar %} <a href="/admin/configurar/lembretes{% if is_superadmin %}?empresa_id={{ empresa.id }}{% endif %}">Mudar</a>{% endif %}</p>
+{% endif %}
+
+{% if recuperados and recuperados.retornos_recuperados %}
+<section class="panel-card p-3 mb-4 d-flex flex-column flex-md-row align-items-md-baseline gap-md-3" aria-labelledby="titulo-recuperado">
+  <h2 id="titulo-recuperado" class="h6 text-secondary fw-semibold mb-1">Voltaram pelo convite nos últimos 30 dias: <span class="d-block d-md-inline fs-3 fw-bold text-body">{{ recuperados.retornos_recuperados }} {{ 'cliente' if recuperados.retornos_recuperados == 1 else 'clientes' }}</span></h2>
+  {% if recuperados.valor_recuperado > 0 %}<p class="text-secondary small mb-0">{{ (recuperados.valor_recuperado)|reais }} em atendimentos concluídos, pelo preço de cada serviço.</p>{% endif %}
+</section>
+{% endif %}
 
 {% if lista.valor_em_risco > 0 %}
 <section class="panel-card p-3 mb-4 d-flex flex-column flex-md-row align-items-md-baseline gap-md-3" aria-labelledby="titulo-risco">

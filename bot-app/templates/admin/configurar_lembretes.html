@@ -5,13 +5,13 @@
     <a href="/admin/configurar" class="small d-inline-block mb-3">&larr; Voltar para a configuração</a>
     <div class="panel-card p-3 p-lg-4">
       <div class="mb-4">
-        <h1 class="section-title mb-1">Lembretes e resumo do dia</h1>
+        <h1 class="section-title mb-1">Lembretes, resumo do dia e convites</h1>
         <p class="text-secondary mb-0">Avisos automáticos por e-mail para seus clientes e para você.</p>
       </div>
 
       {% if not email_configurado %}
       <div class="alert alert-warning" role="alert">
-        O envio de e-mails ainda não foi ativado pela equipe do Vempra. Até lá, lembretes e resumo do dia não são enviados, mesmo ligados aqui.
+        O envio de e-mails ainda não foi ativado pela equipe do Vempra. Até lá, lembretes, resumo do dia e convites não são enviados, mesmo ligados aqui.
       </div>
       {% endif %}
 
@@ -33,6 +33,15 @@
           <div class="text-secondary small mt-1 texto-ajuda" id="ajuda-resumo">
             Depois do fechamento, você recebe a lista dos atendimentos do dia com um link "Faltou" em cada um. Não precisa marcar quem veio: à meia-noite, quem não tiver falta marcada conta como atendido.
             {% if empresa.email %}Vai para {{ empresa.email }}.{% else %}Para receber, <a href="/admin/empresas/{{ empresa.id }}/editar">cadastre o e-mail do negócio nos dados do estabelecimento</a>.{% endif %}
+          </div>
+        </div>
+        <div class="col-12">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" name="convite_retorno_email" id="convite-retorno" aria-describedby="ajuda-convite" {% if empresa.convite_retorno_email %}checked{% endif %} />
+            <label class="form-check-label fw-semibold" for="convite-retorno">Convites de retorno por e-mail</label>
+          </div>
+          <div class="text-secondary small mt-1 texto-ajuda" id="ajuda-convite">
+            Quem passou da hora de voltar recebe um convite com horários parecidos com os de costume, no máximo duas vezes por ciclo e só durante o seu horário de atendimento. Quando um horário é cancelado com menos de 48 horas, até 5 clientes que estão para voltar recebem a vaga. Só para clientes com e-mail; todo convite traz um link para a pessoa sair da lista.
           </div>
         </div>
         <div class="col-12 d-flex justify-content-end gap-2 pt-2">
