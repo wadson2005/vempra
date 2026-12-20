@@ -38,6 +38,7 @@ APP_MODULES = [
     "services.baixa",
     "services.calendario",
     "services.configuracoes",
+    "services.convites",
     "services.lembretes",
     "services.metricas",
     "services.notificacoes",

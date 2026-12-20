@@ -64,6 +64,8 @@ def ensure_schema():
         _add_column_if_missing(conn, "servicos", "ciclo_retorno_dias INTEGER")
         _add_column_if_missing(conn, "empresas", "assinatura_paga_ate DATE")
         _add_column_if_missing(conn, "configuracao_sistema", "assinatura_link_contato VARCHAR")
+        _add_column_if_missing(conn, "empresas", f"convite_retorno_email BOOLEAN DEFAULT {sql_bool(False)}")
+        _add_column_if_missing(conn, "clientes_finais", "convites_recusados_em TIMESTAMP")
         _criar_indices(conn)
         _backfill_ativado_em(conn)
         _backfill_teste_gratis(conn)

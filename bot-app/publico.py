@@ -21,8 +21,8 @@ from core.config import settings
 from core.database import get_db
 from core.models import STATUS_ATIVOS, Agendamento, ClienteFinal, Empresa, Servico
 from core.rate_limit import excedeu_limite, ip_do_cliente
-from core.security import id_do_token_falta, id_do_token_gestao, ids_do_token_retorno
-from core.tempo import agora_local
+from core.security import id_do_token_descadastro, id_do_token_falta, id_do_token_gestao, ids_do_token_retorno
+from core.tempo import agora_local, agora_utc
 from services.agenda import (
     agendar_servico,
     alterar_situacao,
@@ -34,6 +34,7 @@ from services.agenda import (
 )
 from services.baixa import pode_marcar_falta_pelo_link
 from services.calendario import gerar_ics, link_google_agenda
+from services.convites import oferecer_vaga
 from services.notificacoes import avisar_agendamento, link_gestao
 from services.retorno import habito_do_cliente, horarios_sugeridos, profissional_do_habito
 from services.texto_utils import normalizar_telefone, telefone_valido
@@ -560,6 +561,7 @@ async def agendamento_cancelar(request: Request, token: str, background: Backgro
     if _pode_alterar(agendamento):
         cancelar_agendamento(db, agendamento, motivo="Cancelado pelo cliente pelo link")
         background.add_task(avisar_agendamento, agendamento.id, "cancelado")
+        background.add_task(oferecer_vaga, agendamento.id)
         return RedirectResponse(url=f"/agendamento/{token}?msg=cancelado", status_code=303)
     return RedirectResponse(url=f"/agendamento/{token}", status_code=303)
 
@@ -685,3 +687,46 @@ async def falta_marcar(request: Request, token: str, db: Session = Depends(get_d
         if alterar_situacao(db, agendamento, novo) is None:
             return RedirectResponse(url=f"/falta/{token}?msg={'desfeito' if desfazer else 'marcado'}", status_code=303)
     return RedirectResponse(url=f"/falta/{token}", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# Descadastro dos convites por e-mail (link presente em todo convite).
+# ---------------------------------------------------------------------------
+
+
+def _cliente_por_token_descadastro(db, token: str) -> ClienteFinal | None:
+    cliente_id = id_do_token_descadastro(token, settings.session_secret_key)
+    return db.get(ClienteFinal, cliente_id) if cliente_id is not None else None
+
+
+@router.get("/convites/sair/{token}", response_class=HTMLResponse)
+async def convites_sair_pagina(request: Request, token: str, db: Session = Depends(get_db)):
+    cliente = _cliente_por_token_descadastro(db, token)
+    if not cliente:
+        return _pagina_indisponivel(request)
+    empresa = db.get(Empresa, cliente.empresa_id)
+    contexto = {
+        "request": request,
+        "title": f"Convites de {empresa.nome}",
+        "empresa": empresa,
+        "recusou": cliente.convites_recusados_em is not None,
+        "token": token,
+        "mensagem": request.query_params.get("msg"),
+    }
+    return templates.TemplateResponse(request, "publico/convites_sair.html", contexto)
+
+
+@router.post("/convites/sair/{token}")
+async def convites_sair(request: Request, token: str, db: Session = Depends(get_db)):
+    cliente = _cliente_por_token_descadastro(db, token)
+    if not cliente:
+        return _pagina_indisponivel(request)
+    form = await request.form()
+    if form.get("acao") == "voltar":
+        cliente.convites_recusados_em = None
+        mensagem = "voltou"
+    else:
+        cliente.convites_recusados_em = cliente.convites_recusados_em or agora_utc()
+        mensagem = "saiu"
+    db.commit()
+    return RedirectResponse(url=f"/convites/sair/{token}?msg={mensagem}", status_code=303)

@@ -80,6 +80,33 @@ serviço mais atrasado. Grupos: vence em até 6 dias ("em breve"), atrasado até
 frequente das visitas. O convite pelo WhatsApp é só um link `wa.me` com texto pronto: nada é enviado pelo servidor.
 `sugerir_ciclo` propõe um ciclo pelo nome do serviço; `POST /admin/servicos/{id}/ciclo` aplica (só papel admin).
 
+**Link "marcar igual da última vez"** (`/voltar/{servico}-{cliente}-{hmac}`, `core/security.token_retorno`): o
+serviço entra na finalidade do HMAC, então trocar o número no link invalida a assinatura. A página
+(`publico.py`) sugere até 3 horários livres nos próximos 21 dias, um por dia, preferindo o dia da semana e o turno
+de costume, com o profissional de costume se ele ainda atende (`horarios_sugeridos`). Um toque grava com
+`agendar_servico(origem="retorno")`, usando o telefone já cadastrado. Cliente com horário futuro é levado à página
+desse agendamento; serviço desativado cai na agenda geral; empresa pausada mostra a página de indisponível.
+"Ver outros horários" guarda o token na sessão (cookie): o fluxo normal já vem com nome e telefone e, se o
+telefone e o serviço baterem, o agendamento também conta como retorno. O parâmetro `?horario=...&profissional=...`
+mostra uma vaga em destaque (convite de vaga) ou avisa que ela já foi preenchida.
+
+**Convites automáticos** (`services/convites.py`), ligados por empresa em `Empresa.convite_retorno_email`
+(desligado por padrão), só para clientes com e-mail e sem `convites_recusados_em`:
+- *Hora de voltar*: o laço de tarefas de fundo convida quem venceu o ciclo, em dia de atendimento e dentro do
+  expediente. No máximo 2 convites por ciclo (`ConviteRetorno.ultima_visita` identifica o ciclo), com pelo menos
+  7 dias entre quaisquer convites ao mesmo cliente.
+- *Vaga em cima da hora*: cancelar pelo link do cliente ou pelo painel agenda `oferecer_vaga` em segundo plano.
+  Se o horário começa em até 48 horas e continua livre, até 5 clientes da lista "Quem deve voltar" naquele
+  serviço (atrasados primeiro) recebem o link com a vaga; com profissional na vaga, só quem costuma ser atendido
+  por ele ou não tem preferência. Ninguém é convidado duas vezes para a mesma vaga. A trava de `agendar_servico`
+  garante que só um consegue marcar.
+- Todo convite leva `/convites/sair/{token}` (`token_descadastro`), que pede confirmação, grava a escolha por
+  cliente e permite voltar a receber. Confirmações e lembretes de horários marcados continuam.
+
+**Valor recuperado**: `calcular_metricas` conta os agendamentos com origem `retorno` concluídos no período e
+soma o preço do serviço. Aparece no Início ("Voltaram pelo convite"), nos Insights e no topo de "Quem deve voltar"
+(últimos 30 dias).
+
 ### Adicionar à agenda do celular
 
 `services/calendario.py` gera o `.ics` (RFC 5545: texto escapado, linhas dobradas em 75 bytes, CRLF, alarme 2
@@ -155,7 +182,8 @@ existe. Formulários também ignoram `empresa_id` adulterado.
 | `servicos` | Serviços por empresa (duração, preço, ordem, ciclo de retorno); exclusão lógica |
 | `profissionais` | Equipe por empresa; exclusão lógica |
 | `clientes_finais` | Clientes por empresa, identificados pelo telefone |
-| `agendamentos` | Horário, serviço, profissional, situação (`STATUS_AGENDAMENTO`), origem (`online`/`painel`) |
+| `agendamentos` | Horário, serviço, profissional, situação (`STATUS_AGENDAMENTO`), origem (`online`/`painel`/`retorno`) |
+| `convites_retorno` | Convites por e-mail já enviados (hora de voltar ou vaga), para não repetir |
 | `usuarios_painel` | Login do painel, papel `admin`/`operador` |
 | `configuracao_sistema` | Linha única com lembretes, e-mail e link de contato da assinatura |
 | `pagamentos_assinatura` | Pagamentos da assinatura do Vempra por empresa, com o período coberto |
@@ -240,7 +268,8 @@ e-mail. O superadmin não usa esse fluxo: a senha dele fica no `.env`.
   avisa o cliente (se informou e-mail) e o estabelecimento.
 - **Lembretes** (`services/lembretes.py`): um loop em `main.py` roda a cada `lembrete_intervalo_minutos` para
   as empresas que ativaram o canal. Cliente sem e-mail fecha o ciclo sem repetir a cada rodada. O mesmo loop faz
-  a baixa automática e manda o resumo do dia (`services/baixa.py`), cada tarefa com o próprio tratamento de erro.
+  a baixa automática, os convites de retorno (`services/convites.py`) e o resumo do dia (`services/baixa.py`),
+  cada tarefa com o próprio tratamento de erro.
   `TAREFAS_AUTOMATICAS=false` desliga o loop (usado nos testes).
 
 Sem Resend configurado, nada disso quebra: a falha de envio só vai para o log.

@@ -4,6 +4,24 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Unreleased]
 
+### Adicionado: "marcar igual da última vez", convites automáticos e valor recuperado
+
+- Link de retorno (`/voltar/...`): o cliente vê até 3 horários livres parecidos com os de costume (dia da semana,
+  turno e profissional) e confirma com um toque, sem digitar nada. "Ver outros horários" segue na agenda normal
+  com nome e telefone já preenchidos.
+- O botão "Convidar pelo WhatsApp" de "Quem deve voltar" passou a mandar esse link.
+- Convites automáticos por e-mail, desligados por padrão. Liga em "Quem deve voltar" ou em Minha agenda,
+  Lembretes, resumo do dia e convites:
+  - quem passou da hora de voltar recebe no máximo dois convites por ciclo (no vencimento e uma semana depois),
+    só em dia de atendimento e dentro do expediente;
+  - quando um horário é cancelado com menos de 48 horas, pelo cliente ou pela equipe, até 5 clientes que estão
+    para voltar naquele serviço recebem a vaga. Quem confirmar primeiro fica com ela; os outros veem "Essa vaga
+    já foi preenchida" e outras sugestões.
+- Todo convite traz um link para a pessoa sair da lista (e voltar, se quiser). Confirmações e lembretes de
+  horários marcados continuam.
+- Nova origem de agendamento "Convite de retorno". Início, Insights e "Quem deve voltar" mostram quantos clientes
+  voltaram pelo convite e quanto valeram esses atendimentos.
+
 ### Adicionado: relógio de retorno e "Quem deve voltar"
 
 - Campo "Cliente volta a cada quantos dias" no serviço. Vazio: o serviço não é acompanhado.

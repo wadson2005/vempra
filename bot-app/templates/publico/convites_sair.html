@@ -1,0 +1,25 @@
+{% extends 'publico/base.html' %}
+{% block content %}
+
+<h1 class="h4 fw-bold mb-3">Convites de {{ empresa.nome }}</h1>
+
+{% if mensagem == 'saiu' %}
+<div class="alert alert-success" role="status">Pronto: você não vai mais receber convites de {{ empresa.nome }} por e-mail.</div>
+{% elif mensagem == 'voltou' %}
+<div class="alert alert-success" role="status">Pronto: você voltou a receber os convites de {{ empresa.nome }}.</div>
+{% endif %}
+
+{% if recusou %}
+<p class="mb-3">Você não recebe convites de {{ empresa.nome }}. Confirmações e lembretes dos horários que você marcar continuam chegando normalmente.</p>
+<form method="post" action="/convites/sair/{{ token }}">
+  <input type="hidden" name="acao" value="voltar" />
+  <button type="submit" class="btn btn-outline-brand">Voltar a receber convites</button>
+</form>
+{% else %}
+<p class="mb-3">{{ empresa.nome }} manda, de vez em quando, um convite quando chega a hora de você voltar ou quando abre uma vaga. Se preferir não receber, confirme abaixo. Confirmações e lembretes dos horários que você marcar continuam chegando.</p>
+<form method="post" action="/convites/sair/{{ token }}">
+  <input type="hidden" name="acao" value="sair" />
+  <button type="submit" class="btn btn-brand">Não quero mais receber convites</button>
+</form>
+{% endif %}
+{% endblock %}
