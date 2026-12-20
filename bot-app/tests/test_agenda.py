@@ -24,6 +24,7 @@ def _seed_empresa_e_servico(main, models):
             telefone_whatsapp="5586999999990",
             horario_abertura="08:00",
             horario_fechamento="18:00",
+            dias_funcionamento="0,1,2,3,4,5,6",
             intervalo_entre_atendimentos_minutos=15,
             ativo=True,
         )
